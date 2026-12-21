@@ -42,6 +42,9 @@ $cash=[2=>['entry_id'=>2,'event_id'=>8,'form_id'=>5,'amount_cents'=>3000],4=>['e
 $m=['state'=>'ready']+event_metrics([$entry,$cashEntry,$unpaid,$conflict,$foreign,$refunded,$trash],$settings,$cash,8);
 check($m['registrations']===6 && $m['guests']===8 && $m['unknown_qty']===1,'active entries and known guests');
 check($m['paid']===3 && $m['unpaid']===1 && $m['review']===2,'payment buckets');
+$advance=array_replace($settings,['advance_payment'=>true]);
+$seats=event_metrics([$entry,$cashEntry,$unpaid],$advance,$cash,8);
+check($seats['confirmed_guests']===5 && $seats['pending_guests']===1 && $seats['paid']===2,'separate confirmed and provisional seats');
 check($m['online_cents']===2000 && $m['cash_cents']===3000 && $m['financial_unknown']===4,'exclude conflicting, foreign, refunded and unmatched cash');
 check(capacity_info($settings,$m)===null,'invalid quantity suppresses availability');
 $m['unknown_qty']=0;

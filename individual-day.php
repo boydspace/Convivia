@@ -82,7 +82,7 @@ function individual_action(int $event,int $entry,int $slot,array $person,?array 
     wp_nonce_field('convivia_individual_'.$event.'_'.$entry);
     printf('<button class="button %s">%s</button></form>',$operation==='check'?'button-primary':'',$operation==='check'?'Check in':'Undo');
 }
-function individual_panel(int $event,array $entry,array $settings,?array $row,array $people): void {
+function individual_panel(int $event,array $entry,array $settings,?array $row,array $people,bool $confirmed=true): void {
     $id=(int)$entry['id'];$qty=guest_quantity($entry,$settings['mapping']);
     if (!$qty) return;
     if ($row && ($row['mode']??'party')==='party') {
@@ -99,7 +99,7 @@ function individual_panel(int $event,array $entry,array $settings,?array $row,ar
         $checked=isset($active[$slot]);
         printf('<div class="cv-individual-row"><div><strong>%s</strong>%s</div><span class="convivia-pill %s">%s</span>',esc_html($person['name']),
             $person['character']!==''?'<small>Character: '.esc_html($person['character']).'</small>':'',$checked?'good':'neutral',$checked?'Arrived':'Waiting');
-        individual_action($event,$id,(int)$slot,$person,$row,$checked?'undo':'check');
+        if ($confirmed || $checked) individual_action($event,$id,(int)$slot,$person,$row,$checked?'undo':'check');
         echo '</div>';
     }
     if (count($people)<$qty) printf('<p class="description">%d attendee(s) still need saved names before individual check-in.</p>',$qty-count($people));
@@ -113,8 +113,9 @@ add_action('admin_post_convivia_individual_arrival',function(){
     check_admin_referer('convivia_individual_'.$event.'_'.$id);
     $context=door_context($event);
     if (!$context) door_redirect($event,'error');
-    [$settings]=$context;$form=(int)$settings['form_id'];$entry=\GFAPI::get_entry($id);
+    [$settings,,$cash]=$context;$form=(int)$settings['form_id'];$entry=\GFAPI::get_entry($id);
     if (!is_array($entry) || (int)($entry['form_id']??0)!==$form || ($entry['status']??'')!=='active') door_redirect($event,'error');
+    if ($operation==='check' && advance_policy($settings) && reservation_state($entry,$settings,$cash[$id]??null,$event)!=='confirmed') door_redirect($event,'error',$id);
     $qty=guest_quantity($entry,$settings['mapping']);
     $rows=door_active_rows($form,$event);$directory=individual_directory($event,[$entry],$settings);
     if (!$qty || $rows===null || $directory===null) door_redirect($event,'error',$id);

@@ -74,7 +74,7 @@ function duplicate_settings(array $settings): array {
 /** Only complete, validated active-entry scans can yield dashboard financial figures. */
 function event_metrics(array $entries,array $settings,array $cash,int $event_id): array {
     $metrics=['registrations'=>0,'guests'=>0,'unknown_qty'=>0,'paid'=>0,'unpaid'=>0,'review'=>0,
-        'online_cents'=>0,'cash_cents'=>0,'check_cents'=>0,'financial_unknown'=>0];
+        'online_cents'=>0,'cash_cents'=>0,'check_cents'=>0,'financial_unknown'=>0,'confirmed_guests'=>0,'pending_guests'=>0];
     $seen=[];
     foreach ($entries as $entry) {
         $id=(int)($entry['id']??0);
@@ -83,18 +83,25 @@ function event_metrics(array $entries,array $settings,array $cash,int $event_id)
         $quantity=guest_quantity($entry,$settings['mapping']);
         if ($quantity===null) $metrics['unknown_qty']++; else $metrics['guests']+=$quantity;
         $record=$cash[$id]??null;
+        $advance=advance_policy($settings);
+        if ($advance) {
+            $reservation=reservation_state($entry,$settings,$record,$event_id);
+            $metrics[$reservation==='confirmed'?'paid':($reservation==='awaiting'?'unpaid':'review')]++;
+            if ($quantity!==null) $metrics[$reservation==='confirmed'?'confirmed_guests':'pending_guests']+=$quantity;
+        }
         $state=$record && ((int)$record['event_id']!==$event_id || (int)($record['form_id']??0)!==(int)$settings['form_id'])?'conflict':entry_payment_state($entry,$record);
         if ($state==='cash') {
-            $metrics['paid']++; $metrics[offline_method($record)==='check'?'check_cents':'cash_cents']+=(int)$record['amount_cents'];
+            if (!$advance) $metrics['paid']++;
+            $metrics[offline_method($record)==='check'?'check_cents':'cash_cents']+=(int)$record['amount_cents'];
         } elseif ($state==='online') {
-            $metrics['paid']++;
+            if (!$advance) $metrics['paid']++;
             $amount=money_cents($entry['payment_amount']??null);
             if ($amount!==null && strtoupper((string)($entry['currency']??''))==='USD') $metrics['online_cents']+=$amount;
             else $metrics['financial_unknown']++;
         } elseif ($state==='unpaid') {
-            $metrics['unpaid']++;
+            if (!$advance) $metrics['unpaid']++;
         } else {
-            $metrics['review']++;
+            if (!$advance) $metrics['review']++;
             // Conflicts, refunds and ambiguous online states are not treated as confirmed revenue.
             $metrics['financial_unknown']++;
         }
@@ -259,10 +266,15 @@ function dashboard_event($event): void {
         echo '<div class="cv-overview">';
         dashboard_stat(__('Registrations','convivia'),number_format_i18n($metrics['registrations']));
         dashboard_stat(__('Known guests','convivia'),number_format_i18n($metrics['guests']),$metrics['unknown_qty']?__('Some quantities unknown','convivia'):'');
+        if (advance_policy($settings)) {
+            dashboard_stat('Confirmed seats',number_format_i18n($metrics['confirmed_guests']));
+            dashboard_stat('Provisional seats',number_format_i18n($metrics['pending_guests']));
+        }
         dashboard_stat(__('Paid registrations','convivia'),number_format_i18n($metrics['paid']));
         dashboard_stat(__('Payment unconfirmed','convivia'),number_format_i18n($metrics['unpaid']));
         dashboard_stat(__('Needs payment review','convivia'),number_format_i18n($metrics['review']));
         echo '</div>'; dashboard_capacity($settings,$metrics);
+        if (advance_policy($settings)) printf('<p>Provisional seats are not confirmed until full payment is recorded. <a href="%s">Review outstanding payments</a>.</p>',esc_url(add_query_arg('payment_view','outstanding',roster_url($id))));
         if ($metrics['unknown_qty']) echo '<p>'.esc_html__('Capacity is unavailable until invalid quantities are corrected.','convivia').'</p>';
     } else printf('<p>%s</p>',esc_html(metrics_message($metrics['state'])));
     echo '</section><section class="cv-panel"><h2>'.esc_html__('Payment overview','convivia').'</h2>';

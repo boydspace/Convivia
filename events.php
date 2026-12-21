@@ -6,7 +6,8 @@ const EVENT_META = '_convivia_settings';
 
 function event_defaults(): array {
     return ['start' => '', 'end' => '', 'location' => '', 'capacity' => '',
-        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => [], 'attendee_list_field' => '', 'attendee_slots' => [], 'generated_form' => false, 'generated_methods' => []];
+        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => [], 'attendee_list_field' => '', 'attendee_slots' => [], 'generated_form' => false, 'generated_methods' => [],
+        'advance_payment'=>false,'payment_deadline'=>'','payment_instructions'=>'','payment_reminder_days'=>0];
 }
 
 function event_settings(int $id): array {

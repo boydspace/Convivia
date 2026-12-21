@@ -72,6 +72,12 @@ function character_roster(int $event): ?array {
     [$settings]=$context;$fid=(int)$settings['form_id'];
     $saved=party_saved_rows($event,$fid);$entries=mail_entries($fid);
     if ($saved===null || $entries===null) return null;
+    if (advance_policy($settings)) {
+        if (!ensure_cash_table()) return null;
+        $cash=active_cash_rows($fid);
+        if ($cash===null) return null;
+        $entries=array_values(array_filter($entries,static fn($entry)=>reservation_state($entry,$settings,$cash[$entry['id']]??null,$event)==='confirmed'));
+    }
     return character_people($entries,$settings,$saved);
 }
 function character_assignment_status(array $role,?array $people): string {

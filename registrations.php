@@ -59,9 +59,23 @@ function offline_reference(string $method,string $reference): ?string {
 }
 function offline_insert(int $event_id,int $form_id,int $entry_id,int $amount,string $method,string $reference): bool {
     if (offline_reference($method,$reference)===null) return false;
-    global $wpdb; $table=cash_table();
-    return $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $table (event_id,form_id,entry_id,active_entry,amount_cents,method,reference,recorded_by,recorded_at) VALUES (%d,%d,%d,%d,%d,%s,%s,%d,%s)",
-        $event_id,$form_id,$entry_id,$entry_id,$amount,$method,offline_reference($method,$reference),get_current_user_id(),current_time('mysql',true)))===1;
+    return reservation_lock($entry_id,static function() use ($event_id,$form_id,$entry_id,$amount,$method,$reference){
+        global $wpdb; $table=cash_table();
+        $latest=class_exists('\\GFAPI')?\GFAPI::get_entry($entry_id):null;
+        $settings=event_settings($event_id);
+        if (!is_array($latest) || !cash_allowed($latest,$settings,null) || expected_cash($latest,$settings)!==$amount) return false;
+        return $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $table (event_id,form_id,entry_id,active_entry,amount_cents,method,reference,recorded_by,recorded_at) VALUES (%d,%d,%d,%d,%d,%s,%s,%d,%s)",
+            $event_id,$form_id,$entry_id,$entry_id,$amount,$method,offline_reference($method,$reference),get_current_user_id(),current_time('mysql',true)))===1;
+    });
+}
+
+/** Serialize Convivia's offline receipt and release actions for the same entry. */
+function reservation_lock(int $entry,callable $action): bool {
+    global $wpdb;
+    $name='cv_reservation_'.substr(hash('sha256',$wpdb->prefix.':'.$entry),0,40);
+    if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 3)',$name))!=='1') return false;
+    try {return (bool)$action();}
+    finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$name));}
 }
 
 function money_cents($value): ?int {
@@ -105,6 +119,41 @@ function entry_payment_state(array $entry, ?array $cash): string {
     if ($safe) return 'unpaid';
     if ($status === 'refunded') return 'refunded';
     return 'review';
+}
+
+function advance_policy(array $settings): bool {
+    return !empty($settings['advance_payment']) && money_cents($settings['fee']??'')>0;
+}
+
+function reservation_deadline(array $settings): ?int {
+    $value=$settings['payment_deadline']??'';
+    if (!event_datetime($value)) return null;
+    return \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$value,wp_timezone())->getTimestamp();
+}
+
+/** Full expected USD payment, not merely a gateway's Paid label. */
+function reservation_state(array $entry,array $settings,?array $record,int $event): string {
+    if (($entry['status']??'')!=='active') return 'cancelled';
+    if ((int)($entry['form_id']??0)!==(int)$settings['form_id']) return 'review';
+    $expected=expected_cash($entry,$settings);
+    if ($expected===null || ($record && ((int)($record['event_id']??0)!==$event || (int)($record['form_id']??0)!==(int)$settings['form_id']))) return 'review';
+    $state=entry_payment_state($entry,$record);
+    if ($state==='cash') return (int)$record['amount_cents']===$expected?'confirmed':'review';
+    if ($state==='online') return money_cents($entry['payment_amount']??null)===$expected?'confirmed':'review';
+    return $state==='unpaid'?'awaiting':'review';
+}
+
+function reservation_label(string $state): string {
+    return ['confirmed'=>'Confirmed','awaiting'=>'Awaiting payment','review'=>'Payment requires review','cancelled'=>'Cancelled'][$state]??'Payment requires review';
+}
+
+/** Only plainly unpaid offline reservations may be released or reminded automatically. */
+function reservation_unpaid_offline(array $entry,array $settings,?array $record,int $event): bool {
+    return advance_policy($settings) && !$record && reservation_state($entry,$settings,null,$event)==='awaiting'
+        && in_array(mapped_value($entry,$settings['mapping'],'payment_method'),['cash','check'],true)
+        && (int)($entry['transaction_type']??1)!==2
+        && trim((string)($entry['transaction_id']??''))==='' && empty($entry['payment_date'])
+        && (($entry['payment_amount']??'')==='' || ($entry['payment_amount']??null)===null || money_cents($entry['payment_amount'])===0);
 }
 
 function cash_allowed(array $entry, array $settings, ?array $cash): bool {
@@ -208,7 +257,7 @@ function registration_screen(): void {
     $settings = event_settings($event_id);
     $form_id = (int) $settings['form_id'];
     echo '<h2>' . esc_html(get_the_title($event)) . '</h2><p><a href="' . esc_url(get_edit_post_link($event_id)) . '">' . esc_html__('Edit event settings','convivia') . '</a></p>';
-    $notices = ['recorded'=>'Offline payment recorded.','reversed'=>'Offline payment record reversed. No refund was issued.',
+    $notices = ['recorded'=>'Offline payment recorded.','reversed'=>'Offline payment record reversed. No refund was issued.','released'=>'Unpaid reservation cancelled and moved to Gravity Forms Trash. No refund or permanent deletion was performed.',
         'error'=>'The record could not be changed. Refresh the roster and verify the payment details.'];
     $notice = is_string($_GET['cash_notice'] ?? null) ? $_GET['cash_notice'] : '';
     if (isset($notices[$notice]) && $notice==='error') admin_error_dialog(__($notices[$notice],'convivia'));
@@ -241,6 +290,19 @@ function render_roster(int $event_id, array $settings, array $cash): void {
     $entries = \GFAPI::get_entries($form_id,['status'=>'active'],['key'=>'id','direction'=>'DESC'],
         ['offset'=>($page-1)*ROSTER_PAGE_SIZE,'page_size'=>ROSTER_PAGE_SIZE],$total);
     if (!is_array($entries)) { echo '<p>' . esc_html__('Could not load entries. Please try again.','convivia') . '</p>'; return; }
+    $sourceTotal=$total;
+    $filter=advance_policy($settings) && ($_GET['payment_view']??'')==='outstanding';
+    if (advance_policy($settings)) {
+        echo '<p><strong>Advance payment required.</strong> '.esc_html(wizard_policy_text($settings)).'</p>';
+        printf('<p><a class="button%s" href="%s">All registrations</a> <a class="button%s" href="%s">Outstanding payments</a> <a class="button" href="%s">Released / trashed entries</a></p>',$filter?'':' button-primary',esc_url(roster_url($event_id)),$filter?' button-primary':'',esc_url(add_query_arg('payment_view','outstanding',roster_url($event_id))),esc_url(add_query_arg(['page'=>'gf_entries','id'=>$form_id,'filter'=>'trash'],admin_url('admin.php'))));
+        if ($filter) {
+            $all=mail_entries($form_id);
+            if ($all===null) {echo '<p>Outstanding payment list unavailable. Refresh and try again.</p>';return;}
+            $outstanding=array_values(array_filter($all,static fn($entry)=>reservation_state($entry,$settings,$cash[$entry['id']]??null,$event_id)!=='confirmed'));
+            $outstanding=array_reverse($outstanding);$total=count($outstanding);
+            $entries=array_slice($outstanding,($page-1)*ROSTER_PAGE_SIZE,ROSTER_PAGE_SIZE);
+        }
+    }
     echo '<div style="display:flex;flex-wrap:wrap;gap:12px;margin:16px 0">';
     $labels = ['entries'=>'Registrations','guests'=>'Known guests','online'=>'Online paid','cash'=>'Offline paid','unpaid'=>'No completed payment','review'=>'Needs review','refunded'=>'Refunded','conflict'=>'Payment conflict'];
     if ($summary) {
@@ -248,14 +310,14 @@ function render_roster(int $event_id, array $settings, array $cash): void {
             printf('<div class="card" style="min-width:135px;margin:0;padding:12px"><strong>%s</strong><p style="font-size:24px;margin:8px 0">%s</p></div>',
                 esc_html__($label,'convivia'),esc_html(number_format_i18n($summary[$key])));
         }
-        if ($summary['complete'] && !$summary['unknown'] && $summary['entries']===(int)$total && $settings['capacity']!=='') {
+        if ($summary['complete'] && !$summary['unknown'] && $summary['entries']===(int)$sourceTotal && $settings['capacity']!=='') {
             $left=(int)$settings['capacity']-$summary['guests'];
             printf('<div class="card" style="min-width:135px;margin:0;padding:12px"><strong>%s</strong><p style="font-size:24px;margin:8px 0">%s</p></div>',
                 esc_html($left<0?__('Over capacity','convivia'):__('Remaining capacity','convivia')),esc_html(number_format_i18n(abs($left))));
         }
     }
     echo '</div>';
-    if (!$summary || !$summary['complete'] || $summary['entries']!==(int)$total) echo '<p>' . esc_html__('Summary incomplete. Capacity is not calculated; refresh to retry.','convivia') . '</p>';
+    if (!$summary || !$summary['complete'] || $summary['entries']!==(int)$sourceTotal) echo '<p>' . esc_html__('Summary incomplete. Capacity is not calculated; refresh to retry.','convivia') . '</p>';
     if ($summary && $summary['unknown']) printf('<p>%s</p>',esc_html(sprintf(__('%d registrations have an invalid guest quantity. Capacity is not calculated.','convivia'),$summary['unknown'])));
     if (empty($mapping['quantity'])) echo '<p class="description">' . esc_html__('No quantity field mapped: each registration counts as one guest.','convivia') . '</p>';
     echo '<p class="description">' . esc_html__('Online payment status comes from Gravity Forms, not a direct Square lookup. Cash and check records are local to Convivia.','convivia') . '</p>';
@@ -267,6 +329,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         $record=$cash[$id]??null;
         $conflict=$record && (int)$record['event_id']!==$event_id;
         $state=$conflict?'conflict':entry_payment_state($entry,$record);
+        $reservation=advance_policy($settings)?reservation_state($entry,$settings,$record,$event_id):'';
         $name=mapped_value($entry,$mapping,'full_name') ?: trim(mapped_value($entry,$mapping,'first_name').' '.mapped_value($entry,$mapping,'last_name'));
         $email=mapped_value($entry,$mapping,'email'); $phone=mapped_value($entry,$mapping,'phone');
         $notes=mapped_value($entry,$mapping,'notes');
@@ -283,6 +346,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         $intent=mapped_value($entry,$mapping,'payment_method');
         if ($intent!=='') printf('<br>%s',esc_html(sprintf(__('Preferred: %s','convivia'),$intent)));
         if ($record) echo '<br>'.esc_html(sprintf(__('%s: %s','convivia'),offline_method_label($record),money_label((int)$record['amount_cents'])));
+        if ($reservation!=='') echo '<br><strong class="cv-reservation cv-reservation-'.esc_attr($reservation).'">'.esc_html(reservation_label($reservation)).'</strong>';
         echo '</td><td>';
         if (cash_allowed($entry,$settings,$record)) {
             $amount=expected_cash($entry,$settings);
@@ -291,14 +355,20 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         }
         printf('<p><a class="button" href="%s">%s</a></p>',esc_url(party_url($event_id,$id)),esc_html__('Manage attendees','convivia'));
         if (mail_address($entry,$mapping)!=='') printf('<p><a class="button" href="%s">%s</a></p>',esc_url(add_query_arg('entry_id',$id,mail_url($event_id))),esc_html__('Email','convivia'));
+        if (reservation_unpaid_offline($entry,$settings,$record,$event_id) && reservation_deadline($settings) && reservation_deadline($settings)<=time()) {
+            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_release_reservation"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'"><input type="hidden" name="entry_id" value="'.esc_attr($id).'">';
+            wp_nonce_field('convivia_release_'.$event_id.'_'.$id);
+            echo '<p><label><input type="checkbox" name="confirmed" value="1" required> I verified no payment arrived. Cancel this reservation (move to Trash).</label></p><button class="button">Release unpaid reservation</button><p class="description">Contact the registrant before releasing. No automatic cancellation email or refund is sent.</p></form>';
+        }
         echo '</td></tr>';
     }
     if (!$entries) echo '<tr><td colspan="5">'.esc_html__('No registrations on this page.','convivia').'</td></tr>';
     echo '</tbody></table><p>';
     $pages=max(1,(int)ceil($total/ROSTER_PAGE_SIZE));
-    if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('roster_page',$page-1,roster_url($event_id))),esc_html__('Previous','convivia'));
+    $pageUrl=$filter?add_query_arg('payment_view','outstanding',roster_url($event_id)):roster_url($event_id);
+    if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('roster_page',$page-1,$pageUrl)),esc_html__('Previous','convivia'));
     printf('%s ',esc_html(sprintf(__('Page %d of %d','convivia'),$page,$pages)));
-    if ($page<$pages) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('roster_page',$page+1,roster_url($event_id))),esc_html__('Next','convivia'));
+    if ($page<$pages) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('roster_page',$page+1,$pageUrl)),esc_html__('Next','convivia'));
     echo '</p>';
 }
 
@@ -364,4 +434,28 @@ add_action('admin_post_convivia_cash',function () {
         }
     }
     wp_safe_redirect(add_query_arg('cash_notice',$result,roster_url($event_id))); exit;
+});
+
+add_action('admin_post_convivia_release_reservation',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $event=absint(door_post('event_id'));$id=absint(door_post('entry_id'));
+    check_admin_referer('convivia_release_'.$event.'_'.$id);
+    $result=door_post('confirmed')==='1' && $id && roster_event($event) && reservation_lock($id,static function() use ($event,$id){
+        $context=mail_context($event);
+        if (!$context || !ensure_door_tables()) return false;
+        [$settings,$cash]=$context;$fid=(int)$settings['form_id'];
+        $entry=\GFAPI::get_entry($id);$deadline=reservation_deadline($settings);
+        $attendance=door_active_rows($fid,$event);
+        if (!is_array($entry) || !$deadline || $deadline>time() || $attendance===null || isset($attendance[$id])
+            || !reservation_unpaid_offline($entry,$settings,$cash[$id]??null,$event)) return false;
+        $updated=\GFAPI::update_entry_property($id,'status','trash');
+        $saved=\GFAPI::get_entry($id);
+        $released=!is_wp_error($updated) && $updated && is_array($saved) && ($saved['status']??'')==='trash';
+        if ($released && method_exists('\\GFAPI','add_note')) {
+            $user=wp_get_current_user();
+            \GFAPI::add_note($id,$user->ID,$user->display_name,'Convivia: unpaid advance-payment reservation released after the deadline. No refund issued.');
+        }
+        return $released;
+    });
+    wp_safe_redirect(add_query_arg(['cash_notice'=>$result?'released':'error','payment_view'=>'outstanding'],roster_url($event)));exit;
 });

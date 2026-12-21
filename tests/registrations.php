@@ -28,6 +28,15 @@ function check($condition,$label) {
 }
 $entry=['id'=>1,'form_id'=>5,'status'=>'active','currency'=>'USD','payment_status'=>null,'2'=>'3'];
 $settings=['form_id'=>5,'fee'=>'10.00','mapping'=>['quantity'=>'2']];
+$advance=array_replace($settings,['advance_payment'=>true,'mapping'=>['quantity'=>'2','payment_method'=>'7']]);
+$offline=$entry+['7'=>'cash'];
+check(Convivia\reservation_state($offline,$advance,null,9)==='awaiting' && Convivia\reservation_unpaid_offline($offline,$advance,null,9),'offline reservation remains provisional');
+$paid=array_replace($offline,['payment_status'=>'Paid','payment_amount'=>'30.00']);
+check(Convivia\reservation_state($paid,$advance,null,9)==='confirmed','full online payment confirms seats');
+check(Convivia\reservation_state(array_replace($paid,['payment_amount'=>'10.00']),$advance,null,9)==='review','partial online payment does not confirm');
+$receipt=['event_id'=>9,'form_id'=>5,'amount_cents'=>3000];
+check(Convivia\reservation_state($offline,$advance,$receipt,9)==='confirmed' && !Convivia\reservation_unpaid_offline($offline,$advance,$receipt,9),'full cash receipt prevents release');
+check(!Convivia\reservation_unpaid_offline(array_replace($offline,['transaction_id'=>'txn']),$advance,null,9),'transaction reference prevents release');
 check(money_cents('10.01')===1001 && money_cents('10.1')===1010 && money_cents('0')===0,'exact currency conversion');
 check(money_cents('1.001')===null && money_cents('-10')===null && money_cents('1e2')===null,'invalid currency inputs');
 check(guest_quantity($entry,[])===1 && guest_quantity($entry,$settings['mapping'])===3,'default and mapped quantity');

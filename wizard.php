@@ -4,6 +4,69 @@ defined('ABSPATH') || exit;
 
 const WIZARD_MAX_GUESTS = 10;
 
+function wizard_payment_labels(bool $advance): array {
+    return ['cash'=>$advance?'Cash (pay in advance)':'Cash at the event','check'=>$advance?'Check (pay in advance)':'Check','online'=>'Credit or debit card (Square)'];
+}
+
+function wizard_policy_input(array $settings,array $input,array $methods,int $now): ?array {
+    $advance=($input['advance_payment']??'')==='1' && money_cents($settings['fee']??'')>0;
+    $settings['advance_payment']=$advance;
+    $settings['payment_deadline']='';$settings['payment_instructions']='';$settings['payment_reminder_days']=0;
+    if (!$advance) return $settings;
+    $deadline=$input['payment_deadline']??'';
+    if (!event_datetime($deadline) || !event_datetime($settings['start']) || $deadline>=$settings['start']) return null;
+    $settings['payment_deadline']=$deadline;
+    if (reservation_deadline($settings)<=$now) return null;
+    $instructions=$input['payment_instructions']??'';
+    if (!is_string($instructions) || strlen($instructions)>1000) return null;
+    $instructions=sanitize_textarea_field($instructions);
+    if (array_intersect($methods,['cash','check']) && trim($instructions)==='') return null;
+    $days=$input['payment_reminder_days']??'0';
+    if (!is_string($days) || !in_array($days,['0','1','2','3','7'],true)) return null;
+    $settings['payment_instructions']=$instructions;$settings['payment_reminder_days']=(int)$days;
+    return $settings;
+}
+
+function wizard_policy_text(array $settings): string {
+    $date=reservation_deadline($settings);
+    if (!$date) return 'Advance payment is required. Your reservation is not confirmed until full payment is received.';
+    $when=(new \DateTimeImmutable('@'.$date))->setTimezone(wp_timezone())->format('F j, Y \a\t g:i a T');
+    return 'Advance payment is required by '.$when.'. Your reservation is not confirmed until full payment is received. Unpaid reservations may be cancelled. '.trim($settings['payment_instructions']??'');
+}
+
+/** Change only labels and description; stable choice values preserve payment feeds and mappings. */
+function wizard_policy_plan(array $settings,array $form): ?array {
+    $id=$settings['mapping']['payment_method']??'';
+    $labels=wizard_payment_labels(advance_policy($settings));$found=false;
+    foreach ($form['fields']??[] as $i=>$field) {
+        if ((string)($field->id??'')!==$id) continue;
+        if (($field->type??'')!=='radio' || empty($field->enableChoiceValue) || !is_array($field->choices)) return null;
+        $copy=clone $field;$choices=[];$values=[];
+        foreach ($copy->choices as $choice) {
+            $value=$choice['value']??'';
+            if (!isset($labels[$value]) || isset($values[$value])) return null;
+            $values[$value]=true;$choice['text']=$labels[$value];$choices[]=$choice;
+        }
+        if (array_diff(array_keys($values),$settings['generated_methods']) || array_diff($settings['generated_methods'],array_keys($values))) return null;
+        $copy->choices=$choices;$form['fields'][$i]=$copy;$found=true;
+    }
+    if (!$found) return null;
+    $base=$settings['payment_base_description']??($form['description']??'');
+    $settings['payment_base_description']=$base;
+    $form['description']=$base.(advance_policy($settings)?"\n\n".esc_html(wizard_policy_text($settings)):'');
+    return ['form'=>$form,'settings'=>$settings];
+}
+
+function wizard_policy_controls(array $settings): void {
+    echo '<p><label><input type="checkbox" name="advance_payment" value="1" '.checked(advance_policy($settings),true,false).'> Require full payment in advance</label></p>';
+    printf('<p><label>Payment and registration deadline (%s)<br><input type="datetime-local" name="payment_deadline" value="%s"></label></p>',esc_html(wp_timezone_string()),esc_attr($settings['payment_deadline']??''));
+    printf('<p><label>Cash/check payment instructions<br><textarea class="large-text" rows="2" name="payment_instructions" maxlength="1000">%s</textarea></label></p>',esc_textarea($settings['payment_instructions']??''));
+    echo '<p><label>Automatic unpaid offline reminder <select name="payment_reminder_days">';
+    foreach ([0=>'None',1=>'1 day before deadline',2=>'2 days before deadline',3=>'3 days before deadline',7=>'7 days before deadline'] as $days=>$label)
+        printf('<option value="%d"%s>%s</option>',$days,selected((int)($settings['payment_reminder_days']??0),$days,false),esc_html($label));
+    echo '</select></label></p><p class="description">For advance-payment events, registration closes at the deadline. Unpaid seats remain provisional until recorded as paid or explicitly released by an administrator.</p>';
+}
+
 function wizard_name_options(int $id): array {
     $inputs=[];
     foreach ([2=>'Prefix',3=>'First',4=>'Middle',6=>'Last',8=>'Suffix'] as $part=>$label)
@@ -53,7 +116,7 @@ function wizard_blueprint(string $title, string $fee, int $max, array $methods):
     $add('section','Registration and payment');
     $mapping['notes']=$add('textarea','Additional registration notes');
     if ($paid) {
-        $labels=['cash'=>'Cash at the event','check'=>'Check','online'=>'Credit or debit card (Square)'];
+        $labels=wizard_payment_labels(false);
         $choices=[];
         foreach ($methods as $method) if (isset($labels[$method])) $choices[]=['text'=>$labels[$method],'value'=>$method];
         $mapping['payment_method']=$add('radio','Payment method',['choices'=>$choices,'enableChoiceValue'=>true,'isRequired'=>true]);
@@ -79,6 +142,8 @@ function wizard_input(array $input): array {
     $methods=[];
     foreach (['cash','check','online'] as $method) if (($input[$method]??'')==='1') $methods[]=$method;
     if (money_cents($settings['fee'])>0 && !$methods) $errors[]='payment';
+    $policy=wizard_policy_input($settings,$input,$methods,time());
+    if ($policy===null) $errors[]='advance payment deadline or instructions'; else $settings=$policy;
     return [$title,$settings,(int)$max,$methods,array_unique($errors)];
 }
 
@@ -108,7 +173,8 @@ function render_event_setup(): void {
     echo '</div><p class="description">Dates use '.esc_html(wp_timezone_string()).'. Capacity is a planning target, not a hard admission limit.</p><h2>Payment options</h2><p>For paid events, allow the following methods. Free events have no payment fields.</p><fieldset>';
     foreach (['cash'=>'Cash at the event','check'=>'Check','online'=>'Online payment through Square (requires separate feed setup)'] as $key=>$label)
         printf('<label class="cv-wizard-check"><input type="checkbox" name="%s" value="1" %s> %s</label>',esc_attr($key),$key==='online'?'':'checked',esc_html($label));
-    echo '</fieldset><h2>Event type</h2><p><label><input type="checkbox" name="character_event" value="1"> This event uses assigned characters (e.g. a murder mystery dinner)</label></p><h2>Attendee information</h2><p>The form collects individual names, required email addresses, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
+    echo '</fieldset><h2>Payment policy</h2>';wizard_policy_controls(event_defaults());
+    echo '<h2>Event type</h2><p><label><input type="checkbox" name="character_event" value="1"> This event uses assigned characters (e.g. a murder mystery dinner)</label></p><h2>Attendee information</h2><p>The form collects individual names, required email addresses, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
 }
 
 add_action('admin_post_convivia_create_event',function(){
@@ -121,6 +187,12 @@ add_action('admin_post_convivia_create_event',function(){
     $plan=wizard_blueprint($title,$settings['fee'],$max,$methods);
     $form=$plan['form'];
     $form['fields']=array_map(static fn($field)=>\GF_Fields::create($field),$form['fields']);
+    $settings['mapping']=$plan['mapping'];$settings['generated_methods']=$plan['methods'];
+    if (advance_policy($settings)) {
+        $policy=wizard_policy_plan($settings,$form);
+        if (!$policy || (!empty($settings['payment_reminder_days']) && (!ensure_mail_tables() || !ensure_mail_cron()))) admin_action_error('Unable to configure advance payment or its reminder.',0,true);
+        $settings=$policy['settings'];$form=$policy['form'];
+    }
     $fid=\GFAPI::add_form($form);
     if (is_wp_error($fid) || !(int)$fid) admin_action_error('Gravity Forms could not create the registration form.',0,true);
     $fid=(int)$fid;
@@ -158,6 +230,13 @@ function wizard_square_ready(array $feeds,array $form,string $payment): bool {
 }
 function wizard_payment_ready(array $settings,array $form): bool {
     if (!roster_mapping_valid($settings,$form)) return false;
+    if (advance_policy($settings)) {
+        if (!reservation_deadline($settings) || !event_datetime($settings['start']) || $settings['payment_deadline']>=$settings['start']) return false;
+        $policy=wizard_policy_plan($settings,$form);
+        if (!$policy) return false;
+        foreach ($form['fields'] as $i=>$field)
+            if ((string)$field->id===($settings['mapping']['payment_method']??'') && $field->choices!==$policy['form']['fields'][$i]->choices) return false;
+    }
     $choices=gf_field_choices($form);
     foreach ($settings['attendee_slots']??[] as $slot) foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) return false;
     if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') return false;
@@ -169,6 +248,7 @@ function wizard_payment_ready(array $settings,array $form): bool {
 
 /** Protect generated forms from altered quantities or invalid couple pairings before payment. */
 function wizard_submission_error(array $settings,array $entry): string {
+    if (advance_policy($settings) && (!reservation_deadline($settings) || reservation_deadline($settings)<=time())) return 'The advance payment and registration deadline has passed.';
     $qty=guest_quantity($entry,$settings['mapping']);
     $slots=$settings['attendee_slots']??[];
     if (!$qty || $qty>count($slots)) return 'Select a valid number of attendees.';
@@ -205,6 +285,52 @@ add_filter('gform_validation',function($result){
     }
     return $result;
 },1);
+
+// Override the generic receipt for an advance-payment form. A paid label alone is not confirmation.
+add_filter('gform_confirmation',function($confirmation,$form,$entry,$ajax){
+    $fid=(int)($form['id']??0);
+    if (!$fid) return $confirmation;
+    $events=get_posts(['post_type'=>EVENT_TYPE,'post_status'=>['draft','publish','private','pending','future'],'numberposts'=>2,'fields'=>'ids','meta_key'=>'_convivia_generated_form','meta_value'=>$fid]);
+    if (count($events)!==1) return $confirmation;
+    $event=(int)$events[0];$settings=event_settings($event);
+    if ((int)$settings['form_id']!==$fid || !advance_policy($settings)) return $confirmation;
+    $state=reservation_state($entry,$settings,null,$event);
+    if ($state==='confirmed') return '<p>Thank you! Your payment has been received and your reservation is confirmed.</p>';
+    return '<p>Thank you. Your registration has been received.</p><p>'.esc_html(wizard_policy_text($settings)).'</p><p>If you paid online and are unsure of your payment status, contact the event organizer before paying again.</p>';
+},10,4);
+
+add_action('admin_post_convivia_payment_policy',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $id=absint(door_post('event_id'));check_admin_referer('convivia_payment_policy_'.$id);
+    $error=static function(string $message) use ($id) {admin_action_error($message,$id,false,'cv-payment-policy');};
+    if (!roster_event($id) || !wizard_support()) $error('Event or Gravity Forms unavailable.');
+    $settings=event_settings($id);$fid=(int)$settings['form_id'];
+    $old=\GFAPI::get_form($fid);
+    if (empty($settings['generated_form']) || !money_cents($settings['fee']) || (int)get_post_meta($id,'_convivia_generated_form',true)!==$fid
+        || !is_array($old) || !empty($old['is_active']) || !empty($old['is_trash']) || shared_form($id,$fid)
+        || in_array(lifecycle_status($settings),['completed','archived'],true)) $error('Close the dedicated registration form before changing its payment policy.');
+    $next=wizard_policy_input($settings,wp_unslash($_POST),$settings['generated_methods'],time());
+    if (!$next) $error('Enter a future deadline before the event and instructions for cash/check payments.');
+    if (advance_policy($settings)!==advance_policy($next)) foreach (['active','spam','trash'] as $status) {
+        $count=\GFAPI::count_entries($fid,['status'=>$status]);
+        if ($count!==0 && $count!=='0') $error('The policy cannot be switched after registrations exist. Existing advance-payment deadlines can be adjusted while the form is closed.');
+    }
+    $plan=wizard_policy_plan($next,$old);
+    if (!$plan) $error('Payment choices have been customized. Review the generated payment method field.');
+    if (!empty($next['payment_reminder_days']) && (!ensure_mail_tables() || !ensure_mail_cron())) $error('The automatic reminder could not be scheduled. No policy changes made.');
+    $next=$plan['settings'];unset($next['lifecycle']);
+    $result=\GFAPI::update_form($plan['form']);
+    $saved=\GFAPI::get_form($fid);$valid=is_array($saved) && empty($saved['is_active']) && roster_mapping_valid($next,$saved);
+    if ($valid) foreach ($saved['fields'] as $i=>$field) if ((string)$field->id===($next['mapping']['payment_method']??'')) {
+        foreach ($plan['form']['fields'] as $target) if ($target->id==$field->id && $field->choices!==$target->choices) $valid=false;
+    }
+    $current=get_post_meta($id,EVENT_META,true);
+    if (is_wp_error($result) || !$result || !$valid || ($current!==$next && !update_post_meta($id,EVENT_META,wp_slash($next)))) {
+        $rollback=\GFAPI::update_form($old);
+        $error(is_wp_error($rollback)||!$rollback?'Payment policy could not be saved or restored. Keep registration closed and review the form.':'Payment policy could not be saved. The previous form was restored.');
+    }
+    wp_safe_redirect(dashboard_url($id).'#cv-payment-policy');exit;
+});
 
 /** Upgrade only the original, unused generated draft; keep unrelated field IDs. */
 function wizard_upgrade_plan(array $settings,array $form,string $title): ?array {
@@ -320,6 +446,17 @@ function wizard_event_panel(int $id,array $settings): void {
     if (!is_array($form) || !empty($form['is_trash'])) {echo '<p>Generated form unavailable. Restore it in Gravity Forms.</p></section>';return;}
     $active=!empty($form['is_active']); $online=in_array('online',$settings['generated_methods'],true);
     printf('<p><strong>%s</strong></p><p><a class="button" href="%s">Edit form / preview</a></p>',$active?'Active':'Inactive draft',esc_url(admin_url('admin.php?page=gf_edit_forms&id='.$fid)));
+    if (money_cents($settings['fee'])>0) {
+        echo '<div id="cv-payment-policy"><h3>Payment policy</h3>';
+        if (advance_policy($settings)) printf('<p><strong>Advance payment required.</strong> %s</p>',esc_html(wizard_policy_text($settings)));
+        else echo '<p>Payment at the event is allowed.</p>';
+        if (!$active && !in_array(lifecycle_status($settings),['completed','archived'],true)) {
+            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_payment_policy"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+            wp_nonce_field('convivia_payment_policy_'.$id);wizard_policy_controls($settings);
+            echo '<button class="button">Save payment policy</button></form>';
+        } else echo '<p>Close registration before editing the payment policy.</p>';
+        echo '</div>';
+    }
     if (!$active && empty($settings['generated_require_email'])) {
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_upgrade_draft"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
         wp_nonce_field('convivia_upgrade_draft_'.$id);
@@ -342,7 +479,7 @@ add_action('admin_post_convivia_form_status',function(){
     $settings=event_settings($id);$fid=(int)$settings['form_id'];$form=\GFAPI::get_form($fid);
     if (empty($settings['generated_form']) || !is_array($form) || !empty($form['is_trash']) || shared_form($id,$fid)) admin_action_error('Generated form unavailable.',$id,false,'cv-registration-form');
     $open=door_post('open')==='1';
-    if ($open && (in_array(lifecycle_status($settings),['completed','archived'],true) || door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form))) admin_action_error('Review the form and payment setup before opening.',$id,false,'cv-registration-form');
+    if ($open && (in_array(lifecycle_status($settings),['completed','archived'],true) || door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form) || (advance_policy($settings) && reservation_deadline($settings)<=time()))) admin_action_error('Review the form and payment setup before opening, including the advance-payment deadline.',$id,false,'cv-registration-form');
     $result=\GFAPI::update_form_property($fid,'is_active',$open);
     $form=\GFAPI::get_form($fid);
     if (is_wp_error($result) || !is_array($form) || (bool)$form['is_active']!==$open) admin_action_error('Form status could not be changed.',$id,false,'cv-registration-form');

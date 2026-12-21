@@ -75,7 +75,7 @@ function workspace_snapshot(int $event,array $settings,array $metrics,?array $ma
             }
         }
     }
-    if ($characters!==null) $facts['characters']=workspace_character_counts($characters['roles'],$people);
+    if ($characters!==null) $facts['characters']=workspace_character_counts($characters['roles'],advance_policy($settings)?character_roster($event):$people);
     return $facts;
 }
 /** Only explicit administrative closeout can set the event status; outstanding money is disclosed, not altered. */
@@ -121,10 +121,11 @@ function workspace_plan(array $settings,array $facts,string $now): array {
     $add('attendees','Review individual attendees',!$known||$named===null?'unavailable':($unknown?'review':(!$guests?'waiting':($named===$guests?'done':'action'))),
         !$known||$named===null?'Individual attendance data unavailable.':($unknown?'Some registration quantities need review.':(!$guests?'No registrations yet.':$named.' of '.$guests.' named attendees saved.')),'Manage attendees');
     $assigned=$c['assigned']??0;$accepted=$c['accepted']??0;
-    $add('assign','Assign characters',!$characters?'optional':(!$known||$c===null||$named===null?'unavailable':(!$guests?'waiting':($assigned===$guests && !$c['review'] && !$unknown?'done':'action'))),
-        !$characters?'Not needed for this event.':(!$known||$c===null||$named===null?'Assignment data unavailable.':($assigned.' of '.$guests.' guests assigned'.($c['review']?' / '.$c['review'].' need review':'').'.')),'Assign characters');
-    $add('email','Send character information',!$characters?'optional':(!$known||$c===null?'unavailable':(!$assigned?'waiting':($accepted===$guests && !$c['review'] && !$c['delivery_review'] && !$unknown?'done':'action'))),
-        !$characters?'Not needed for this event.':(!$known||$c===null?'Email status unavailable.':($accepted.' of '.$guests.' guest emails accepted by the mail system'.($c['delivery_review']?' / '.$c['delivery_review'].' attempts need review':'').'.')),'Review and send');
+    $target=advance_policy($settings)?(int)($m['confirmed_guests']??0):$guests;
+    $add('assign','Assign characters',!$characters?'optional':(!$known||$c===null||$named===null?'unavailable':(!$target?'waiting':($assigned===$target && !$c['review'] && !$unknown?'done':'action'))),
+        !$characters?'Not needed for this event.':(!$known||$c===null||$named===null?'Assignment data unavailable.':($assigned.' of '.$target.' '.(advance_policy($settings)?'confirmed ':'').'guests assigned'.($c['review']?' / '.$c['review'].' need review':'').'.')),'Assign characters');
+    $add('email','Send character information',!$characters?'optional':(!$known||$c===null?'unavailable':(!$assigned?'waiting':($accepted===$target && !$c['review'] && !$c['delivery_review'] && !$unknown?'done':'action'))),
+        !$characters?'Not needed for this event.':(!$known||$c===null?'Email status unavailable.':($accepted.' of '.$target.' '.(advance_policy($settings)?'confirmed ':'').'guest emails accepted by the mail system'.($c['delivery_review']?' / '.$c['delivery_review'].' attempts need review':'').'.')),'Review and send');
     $attendance=$facts['attendance'];
     $started=event_datetime($settings['start']) && $settings['start']<=$now;
     $add('day','Event day',$attendance===null?'unavailable':($attendance['review']?'review':($past||$finished?'done':($started?'ready':'waiting'))),

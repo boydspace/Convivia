@@ -8,6 +8,7 @@ function sanitize_text_field($s){return trim(strip_tags($s));}
 function sanitize_textarea_field($s){return trim(strip_tags($s));}
 function is_email($s){return filter_var($s,FILTER_VALIDATE_EMAIL);}
 function esc_url_raw($s,$protocols=[]){return $s;}
+function esc_html($s){return htmlspecialchars($s,ENT_QUOTES,'UTF-8');}
 function wp_timezone(){return new DateTimeZone('America/New_York');}
 require __DIR__.'/../events.php';
 require __DIR__.'/../registrations.php';
@@ -91,6 +92,16 @@ check($upgrade['settings']['mapping']===$map && $upgrade['settings']['attendee_s
 $upgradedFields=array_column(array_map(fn($f)=>(array)$f,$upgrade['form']['fields']),null,'id');
 check($upgradedFields[$slots[0]['email']]['isRequired'] && $upgradedFields[$map['quantity']]===$fields[$map['quantity']],'upgrade requires email and keeps quantity configuration');
 check(Convivia\wizard_upgrade_plan($legacy,array_replace($old,['is_active'=>true]),'Masquerade')===null,'active forms cannot be upgraded');
+$policyInput=['advance_payment'=>'1','payment_deadline'=>'2027-02-03T17:00','payment_instructions'=>'Pay at parish office.','payment_reminder_days'=>'2'];
+$policy=Convivia\wizard_policy_input(array_replace($settings,['start'=>'2027-02-05T18:00']),$policyInput,$plan['methods'],strtotime('2026-12-21'));
+check($policy && Convivia\advance_policy($policy) && $policy['payment_reminder_days']===2,'advance policy accepts future deadline and instructions');
+$draft=$plan['form'];$draft['fields']=array_map(fn($f)=>(object)$f,$draft['fields']);
+$changed=Convivia\wizard_policy_plan($policy,$draft);
+$payment=array_values(array_filter($changed['form']['fields'],fn($f)=>(string)$f->id===$map['payment_method']))[0];
+check(array_column($payment->choices,'value')===['cash','check','online'] && $payment->choices[0]['text']==='Cash (pay in advance)' && strpos($changed['form']['description'],'Pay at parish office.')!==false,'advance policy changes payment wording, not stable choice values');
+check(Convivia\wizard_policy_input($policy,array_replace($policyInput,['payment_deadline'=>'2027-02-06T17:00']),$plan['methods'],strtotime('2026-12-21'))===null,'deadline must precede event');
+check(Convivia\wizard_policy_input($policy,array_replace($policyInput,['payment_instructions'=>'']),$plan['methods'],strtotime('2026-12-21'))===null,'offline instructions required');
+check(Convivia\wizard_submission_error(array_replace($policy,['payment_deadline'=>'2000-01-01T12:00']),[])==='The advance payment and registration deadline has passed.','expired deadline blocks submission');
 // A documented all-status feed request and a read-only verification when the API errors.
 define('ARRAY_A','ARRAY_A');
 class GFAPI {

@@ -28,6 +28,16 @@ use function Convivia\mail_entries;
 function check($condition,$label){if(!$condition){fwrite(STDERR,"FAIL: $label\n");exit(1);}}
 $settings=['form_id'=>5,'mapping'=>['email'=>'2','first_name'=>'1.3']];
 $entry=['id'=>1,'form_id'=>5,'status'=>'active','payment_status'=>'','2'=>'sam@example.com','1.3'=>'Sam'];
+$future=(new DateTimeImmutable('now',wp_timezone()))->modify('+1 hour')->format('Y-m-d\TH:i');
+$policy=array_replace($settings,['advance_payment'=>true,'fee'=>'10.00','payment_deadline'=>$future,'payment_reminder_days'=>2,'mapping'=>$settings['mapping']+['payment_method'=>'7']]);
+$offline=array_replace($entry,['currency'=>'USD','7'=>'cash']);
+check(Convivia\advance_reminder_due($policy,time()),'reminder becomes due inside configured window');
+check(!Convivia\advance_reminder_due($policy,time()-5*86400),'reminder not due before window');
+check(!Convivia\advance_reminder_due($policy,time()+7200),'reminder stops at deadline');
+$record=['entry_id'=>1,'form_id'=>5,'event_id'=>9,'email_field'=>'2','recipient'=>'sam@example.com','audience'=>'advance_unpaid','token'=>Convivia\advance_reminder_token(9,$policy)];
+check(Convivia\mail_still_eligible($record,[$policy,[]],$offline),'unpaid offline reminder eligible at send time');
+check(!Convivia\mail_still_eligible($record,[$policy,[1=>['form_id'=>5,'event_id'=>9,'amount_cents'=>1000]]],$offline),'payment received after queue suppresses reminder');
+check(!Convivia\mail_still_eligible(array_replace($record,['token'=>'old']),[$policy,[]],$offline),'old deadline campaign is not sent');
 $paid=array_replace($entry,['id'=>2,'payment_status'=>'Paid','2'=>'paid@example.com']);
 $duplicate=array_replace($entry,['id'=>3,'2'=>'SAM@example.com','1.3'=>'Alex']);
 $trash=array_replace($entry,['id'=>4,'status'=>'trash','2'=>'trash@example.com']);

@@ -81,6 +81,15 @@ function mail_matches(string $audience,array $entry,?array $cash,int $event_id,i
     return false;
 }
 
+function mail_reservation_matches(string $audience,array $entry,array $settings,?array $cash,int $event,int $individual): bool {
+    if ($audience==='advance_unpaid') return reservation_unpaid_offline($entry,$settings,$cash,$event);
+    if (advance_policy($settings) && in_array($audience,['paid','unpaid','review'],true)) {
+        $state=reservation_state($entry,$settings,$cash,$event);
+        return $state===['paid'=>'confirmed','unpaid'=>'awaiting','review'=>'review'][$audience];
+    }
+    return mail_matches($audience,$entry,$cash,$event,$individual);
+}
+
 function mail_address(array $entry,array $mapping): string {
     $email=mapped_value($entry,$mapping,'email');
     return strlen($email)<=254 && is_email($email) && !preg_match('/[\r\n,;]/',$email) ? $email : '';
@@ -115,10 +124,11 @@ function mail_collect(array $entries,array $settings,array $cash,int $event_id,s
     $recipients=[]; $invalid=0; $duplicates=0;
     foreach ($entries as $entry) {
         $id=(int)($entry['id']??0);
-        if (!$id || (int)($entry['form_id']??0)!==(int)$settings['form_id'] || !mail_matches($audience,$entry,$cash[$id]??null,$event_id,$individual)) continue;
+        $eligible=mail_reservation_matches($audience,$entry,$settings,$cash[$id]??null,$event_id,$individual);
+        if (!$id || (int)($entry['form_id']??0)!==(int)$settings['form_id'] || !$eligible) continue;
         $email=mail_address($entry,$settings['mapping']);
         if ($email==='') { $invalid++; continue; }
-        $key=strtolower($email); $name=mail_name($entry,$settings['mapping']);
+        $key=$audience==='advance_unpaid'?'entry:'.$id:strtolower($email); $name=mail_name($entry,$settings['mapping']);
         if (isset($recipients[$key])) {
             $duplicates++;
             if ($recipients[$key]['name']!==$name) $recipients[$key]['name']=__('there','convivia');
@@ -319,11 +329,55 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     if (!$context || !is_array($entry)) return false;
     [$settings,$cash]=$context;
     $id=(int)$row['entry_id'];
+    $eligible=$row['audience']==='advance_unpaid'
+        ? (advance_reminder_due($settings,time()) && ($row['token']??'')===advance_reminder_token((int)$row['event_id'],$settings) && reservation_unpaid_offline($entry,$settings,$cash[$id]??null,(int)$row['event_id']))
+        : mail_reservation_matches($row['audience'],$entry,$settings,$cash[$id]??null,(int)$row['event_id'],$id);
     return (int)$settings['form_id']===(int)$row['form_id'] && $settings['mapping']['email']===$row['email_field']
         && (int)($entry['id']??0)===$id && (int)($entry['form_id']??0)===(int)$row['form_id']
         && strtolower(mail_address($entry,$settings['mapping']))===strtolower($row['recipient'])
-        && mail_matches($row['audience'],$entry,$cash[$id]??null,(int)$row['event_id'],$id);
+        && $eligible;
 }
+
+function advance_reminder_due(array $settings,int $now): bool {
+    $deadline=reservation_deadline($settings);$days=(int)($settings['payment_reminder_days']??0);
+    return advance_policy($settings) && in_array($days,[1,2,3,7],true) && $deadline && $now<$deadline
+        && $now>=$deadline-$days*86400 && !in_array($settings['lifecycle']??'planning',['completed','archived'],true);
+}
+function advance_reminder_token(int $id,array $settings): string {
+    return substr(hash('sha256','advance-reminder:'.$id.':'.$settings['payment_deadline']),0,36);
+}
+
+/** One durable campaign per event/deadline, with eligibility rechecked at dispatch. */
+add_action(MAIL_HOOK,function(){
+    if (get_option('convivia_mail_schema')!==MAIL_SCHEMA || !class_exists('\\GFAPI')) return;
+    global $wpdb;[$campaigns,$deliveries]=mail_tables();
+    foreach (roster_events() as $event) {
+        $id=(int)$event->ID;$settings=event_settings($id);
+        if (!advance_reminder_due($settings,time())) continue;
+        $token=advance_reminder_token($id,$settings);
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",$token))) continue;
+        $context=mail_context($id);
+        if (!$context) continue;
+        [$settings,$cash]=$context;
+        $entries=mail_entries((int)$settings['form_id']);
+        if ($entries===null) continue;
+        [$rows]=mail_collect($entries,$settings,$cash,$id,'advance_unpaid',0);
+        if (!$rows || count($rows)>MAIL_MAX_RECIPIENTS) continue;
+        $subject='Payment reminder for '.get_the_title($id);
+        if (!mail_subject_valid($subject)) continue;
+        $now=current_time('mysql',true);
+        $ok=$wpdb->insert($campaigns,['token'=>$token,'event_id'=>$id,'form_id'=>(int)$settings['form_id'],'email_field'=>$settings['mapping']['email'],
+            'audience'=>'advance_unpaid','subject'=>$subject,'created_by'=>0,'created_at'=>$now,'due_at'=>$now,'state'=>'building']);
+        if ($ok!==1) continue;
+        $campaign=(int)$wpdb->insert_id;$complete=true;
+        foreach ($rows as $row) {
+            $body="Hello ".$row['name'].",\n\nOur records do not show a completed payment for ".get_the_title($id)." (registration #".$row['entry_id'].").\n\n".wizard_policy_text($settings)."\n\nIf you have already paid, contact the event organizer so we can verify our records. Please do not pay twice. Thank you!";
+            if ($wpdb->insert($deliveries,['campaign_id'=>$campaign,'entry_id'=>$row['entry_id'],'recipient'=>$row['email'],'subject'=>$subject,'body'=>$body,'state'=>'pending','updated_at'=>$now])!==1) {$complete=false;break;}
+        }
+        $wpdb->update($campaigns,['state'=>$complete?'queued':'cancelled'],['id'=>$campaign,'state'=>'building']);
+        if (!$complete) $wpdb->update($deliveries,['state'=>'cancelled','body'=>'','updated_at'=>$now],['campaign_id'=>$campaign,'state'=>'pending']);
+    }
+},5);
 
 add_action(MAIL_HOOK,function () {
     if (get_option('convivia_mail_schema')!==MAIL_SCHEMA) return;
@@ -335,7 +389,7 @@ add_action(MAIL_HOOK,function () {
     // A stale or interrupted send has an unknown result; never resend automatically.
     $wpdb->query($wpdb->prepare("UPDATE $deliveries SET state='unknown',body='',updated_at=%s WHERE state='sending' AND updated_at<%s",$now,gmdate('Y-m-d H:i:s',time()-30*MINUTE_IN_SECONDS)));
     $wpdb->query($wpdb->prepare("UPDATE $deliveries d JOIN $campaigns c ON c.id=d.campaign_id SET d.state='expired',d.body='',d.updated_at=%s WHERE d.state='pending' AND c.state='queued' AND c.due_at<%s",$now,$cutoff));
-    $rows=$wpdb->get_results($wpdb->prepare("SELECT d.*,c.event_id,c.form_id,c.email_field,c.audience FROM $deliveries d JOIN $campaigns c ON c.id=d.campaign_id WHERE d.state='pending' AND c.state='queued' AND c.due_at<=%s AND c.due_at>=%s ORDER BY c.due_at,d.id LIMIT 10",$now,$cutoff),ARRAY_A);
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT d.*,c.event_id,c.form_id,c.email_field,c.audience,c.token FROM $deliveries d JOIN $campaigns c ON c.id=d.campaign_id WHERE d.state='pending' AND c.state='queued' AND c.due_at<=%s AND c.due_at>=%s ORDER BY c.due_at,d.id LIMIT 10",$now,$cutoff),ARRAY_A);
     if (!is_array($rows)) return;
     foreach ($rows as $row) {
         // Claim atomically and refuse to claim new mail for a cancelled campaign.

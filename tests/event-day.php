@@ -35,6 +35,10 @@ check(walkin_entry($input,$settings,$noqty,'USD')===null,'multi-guest walkin req
 $entry['id']=10;
 $checkin=['id'=>1,'event_id'=>8,'form_id'=>5,'entry_id'=>10,'guests'=>2,'checked_at'=>'2027-02-05 18:00:00'];
 check(door_can_check($entry,$settings,null),'new check-in permitted');
+$advance=array_replace($settings,['advance_payment'=>true]);
+check(!door_can_check($entry,$advance,null,null,8),'advance payment blocks unpaid check-in');
+check(door_can_check($entry,$advance,null,['event_id'=>8,'form_id'=>5,'amount_cents'=>2000],8),'full offline receipt permits check-in');
+check(!door_can_check(array_replace($entry,['payment_status'=>'Paid','payment_amount'=>'10.00']),$advance,null,null,8),'partial online payment blocks advance check-in');
 check(!door_can_check($entry,$settings,$checkin),'duplicate check-in blocked');
 check(!door_can_check(array_replace($entry,['status'=>'trash']),$settings,null),'inactive entry blocked');
 check(door_check_state($entry,$settings,$checkin,8)==='checked','party checked in');
