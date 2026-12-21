@@ -45,7 +45,7 @@ function duplicate_settings(array $settings): array {
 /** Only complete, validated active-entry scans can yield dashboard financial figures. */
 function event_metrics(array $entries,array $settings,array $cash,int $event_id): array {
     $metrics=['registrations'=>0,'guests'=>0,'unknown_qty'=>0,'paid'=>0,'unpaid'=>0,'review'=>0,
-        'online_cents'=>0,'cash_cents'=>0,'financial_unknown'=>0];
+        'online_cents'=>0,'cash_cents'=>0,'check_cents'=>0,'financial_unknown'=>0];
     $seen=[];
     foreach ($entries as $entry) {
         $id=(int)($entry['id']??0);
@@ -56,7 +56,7 @@ function event_metrics(array $entries,array $settings,array $cash,int $event_id)
         $record=$cash[$id]??null;
         $state=$record && ((int)$record['event_id']!==$event_id || (int)($record['form_id']??0)!==(int)$settings['form_id'])?'conflict':entry_payment_state($entry,$record);
         if ($state==='cash') {
-            $metrics['paid']++; $metrics['cash_cents']+=(int)$record['amount_cents'];
+            $metrics['paid']++; $metrics[offline_method($record)==='check'?'check_cents':'cash_cents']+=(int)$record['amount_cents'];
         } elseif ($state==='online') {
             $metrics['paid']++;
             $amount=money_cents($entry['payment_amount']??null);
@@ -162,7 +162,7 @@ function dashboard_event_card($event,array $settings): void {
         dashboard_stat(__('Payment unconfirmed','convivia'),number_format_i18n($metrics['unpaid']));
         echo '</div>'; dashboard_capacity($settings,$metrics);
         printf('<p class="cv-revenue"><strong>%s</strong> %s%s</p>',esc_html__('Confirmed USD subtotal:','convivia'),
-            esc_html(money_label($metrics['online_cents']+$metrics['cash_cents'])),
+            esc_html(money_label($metrics['online_cents']+$metrics['cash_cents']+$metrics['check_cents'])),
             $metrics['financial_unknown']?' / '.esc_html(sprintf(__('%d excluded or needing review','convivia'),$metrics['financial_unknown'])):'');
     } else printf('<p class="cv-data-note">%s</p>',esc_html(metrics_message($metrics['state'])));
     if ($mail && $mail['pending']) printf('<p class="cv-queue-note"><span class="dashicons dashicons-clock"></span> %s</p>',esc_html(sprintf(_n('%d email queued','%d emails queued',$mail['pending'],'convivia'),$mail['pending'])));
@@ -224,6 +224,7 @@ function dashboard_event($event): void {
     echo '</div>'; dashboard_lifecycle_badge($settings); echo '</div>';
     if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>'.esc_html__('Event status updated.','convivia').'</p></div>';
     dashboard_event_links($id);
+    printf('<p><a class="button button-primary" href="%s">%s</a></p>',esc_url(party_url($id)),esc_html__('Manage individual attendees','convivia'));
     echo '<div class="cv-detail-grid"><section class="cv-panel"><h2>'.esc_html__('Registration overview','convivia').'</h2>';
     if ($metrics['state']==='ready') {
         echo '<div class="cv-overview">';
@@ -240,7 +241,8 @@ function dashboard_event($event): void {
         echo '<div class="cv-overview">';
         dashboard_stat(__('Confirmed online USD','convivia'),money_label($metrics['online_cents']));
         dashboard_stat(__('Recorded cash USD','convivia'),money_label($metrics['cash_cents']));
-        dashboard_stat(__('Confirmed subtotal','convivia'),money_label($metrics['online_cents']+$metrics['cash_cents']));
+        dashboard_stat(__('Recorded checks USD','convivia'),money_label($metrics['check_cents']));
+        dashboard_stat(__('Confirmed subtotal','convivia'),money_label($metrics['online_cents']+$metrics['cash_cents']+$metrics['check_cents']));
         echo '</div><p class="description">'.esc_html__('Active registrations only; excludes refunded, ambiguous, conflicting, non-USD and unmatched records. Not a bank reconciliation.','convivia').'</p>';
         if ($metrics['financial_unknown']) printf('<p class="cv-warning">%s</p>',esc_html(sprintf(__('%d payment records excluded or requiring review.','convivia'),$metrics['financial_unknown'])));
     } else printf('<p>%s</p>',esc_html(metrics_message($metrics['state'])));
