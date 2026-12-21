@@ -7,6 +7,15 @@ function add_filter(...$args) {}
 function register_deactivation_hook(...$args) {}
 
 $plugin = $argv[1] ?? __DIR__ . '/../convivia.php';
+// Reject broken encoding in runtime files before loading the packaged plugin.
+foreach (glob(dirname($plugin).'/*') as $file) {
+    if (!is_file($file) || !preg_match('/\.(php|js|css|md)$/i',$file)) continue;
+    $content=file_get_contents($file);
+    if ($content===false || !preg_match('//u',$content) || strpos($content,"\xEF\xBF\xBD")!==false) {
+        fwrite(STDERR,'Invalid UTF-8 or replacement character in '.basename($file)."\n");
+        exit(1);
+    }
+}
 require $plugin;
 if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel') || !function_exists('Convivia\\workflow_mail_screen')) {
     fwrite(STDERR, "Packaged Convivia did not load its welcome module.\n");

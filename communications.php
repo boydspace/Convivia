@@ -187,7 +187,7 @@ function mail_state_label(string $state): string {
 }
 
 function mail_audience_label(string $audience): string {
-    return ['receipt_confirmed'=>'Payment confirmed � registration contact','receipt_awaiting'=>'Cash/check instructions � registration contact','receipt_review'=>'Payment review � registration contact','attendee_welcome'=>'Welcome � individual attendee','advance_unpaid'=>'Automatic payment reminder � registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
+    return ['receipt_confirmed'=>'Payment confirmed - registration contact','receipt_awaiting'=>'Cash/check instructions - registration contact','receipt_review'=>'Payment review - registration contact','attendee_welcome'=>'Welcome - individual attendee','advance_unpaid'=>'Automatic payment reminder - registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
 }
 
 function mail_local_date(string $value): string {
@@ -270,7 +270,7 @@ function render_mail_composer(int $event_id): void {
         foreach ($entries as $entry) {
             $email=mail_address($entry,$settings['mapping']);$id=(int)$entry['id'];
             if (!$email) continue;
-            printf('<option value="%d"%s>%s</option>',$id,selected($individual,$id,false),esc_html(mail_name($entry,$settings['mapping']).' � '.$email.' (#'.$id.')'));
+            printf('<option value="%d"%s>%s</option>',$id,selected($individual,$id,false),esc_html(mail_name($entry,$settings['mapping']).' - '.$email.' (#'.$id.')'));
         }
         echo '</select>';
     } else printf('<input type="number" min="1" id="convivia-mail-entry" name="entry_id" value="%s"><p>Contact list unavailable. Enter a registration number from the <a href="%s">registration roster</a>.</p>',esc_attr($individual?:''),esc_url(roster_url($event_id)));
@@ -577,7 +577,7 @@ function render_mail_history(int $event_id): void {
     if ($entry) {
         $url=add_query_arg('mail_entry',$entry,$url);
         $rows=$wpdb->get_results($wpdb->prepare("SELECT c.* FROM $campaigns c WHERE c.event_id=%d AND EXISTS (SELECT 1 FROM $deliveries d WHERE d.campaign_id=c.id AND d.entry_id=%d) ORDER BY c.id DESC LIMIT 20 OFFSET %d",$event_id,$entry,($page-1)*20),ARRAY_A);
-        printf('<p><strong>Registration #%d</strong> � <a href="%s">All email activity</a> � <a href="%s">Back to registrations</a></p>',$entry,esc_url(mail_url($event_id,'history')),esc_url(roster_url($event_id)));
+        printf('<p><strong>Registration #%d</strong> - <a href="%s">All email activity</a> - <a href="%s">Back to registrations</a></p>',$entry,esc_url(mail_url($event_id,'history')),esc_url(roster_url($event_id)));
     } else $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $campaigns WHERE event_id=%d ORDER BY id DESC LIMIT 20 OFFSET %d",$event_id,($page-1)*20),ARRAY_A);
     echo '<h2>'.esc_html__('Email history','convivia').'</h2><p class="description">'.esc_html__('Accepted by mail system means WordPress accepted the message for delivery; it does not prove it reached the inbox. Failed or uncertain messages are not automatically resent.','convivia').'</p>';
     if (!is_array($rows)) { echo '<p>'.esc_html__('History unavailable.','convivia').'</p>'; return; }
@@ -586,7 +586,7 @@ function render_mail_history(int $event_id): void {
         $stats=$wpdb->get_results($entry?$wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d AND entry_id=%d GROUP BY state",$row['id'],$entry):$wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d GROUP BY state",$row['id']),ARRAY_A);
         $labels=[]; $pending=0;
         foreach ($stats??[] as $stat) { $labels[]=mail_state_label($stat['state']).': '.$stat['total']; if ($stat['state']==='pending') $pending=(int)$stat['total']; }
-        printf('<div class="cv-mail-card"><h3>%s</h3><p class="description">%s � %s</p><p><strong>%s</strong></p>',esc_html($row['subject']),esc_html(mail_audience_label($row['audience'])),esc_html(mail_local_date($row['due_at'])),esc_html($labels?implode(' | ',$labels):'No recipient records'));
+        printf('<div class="cv-mail-card"><h3>%s</h3><p class="description">%s - %s</p><p><strong>%s</strong></p>',esc_html($row['subject']),esc_html(mail_audience_label($row['audience'])),esc_html(mail_local_date($row['due_at'])),esc_html($labels?implode(' | ',$labels):'No recipient records'));
         if ($row['state']==='cancelled' || $row['state']==='building') echo '<p>'.esc_html(mail_state_label($row['state'])).'</p>';
         if (!$entry && $row['state']==='queued' && $pending) {
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_cancel"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'"><input type="hidden" name="campaign_id" value="'.esc_attr($row['id']).'">';
@@ -595,7 +595,7 @@ function render_mail_history(int $event_id): void {
         }
         $logs=$wpdb->get_results($entry?$wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d AND entry_id=%d ORDER BY id LIMIT 500",$row['id'],$entry):$wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d ORDER BY id LIMIT 500",$row['id']),ARRAY_A);
         echo '<details'.($entry?' open':'').'><summary>'.esc_html__('Recipient history','convivia').'</summary><ul>';
-        foreach ($logs??[] as $log) printf('<li>%s (Registration #%d): %s � %s</li>',esc_html($log['recipient']),$log['entry_id'],esc_html(mail_state_label($log['state'])),esc_html(mail_local_date($log['updated_at'])));
+        foreach ($logs??[] as $log) printf('<li>%s (Registration #%d): %s - %s</li>',esc_html($log['recipient']),$log['entry_id'],esc_html(mail_state_label($log['state'])),esc_html(mail_local_date($log['updated_at'])));
         echo '</ul></details></div>';
     }
     echo '<p>';
