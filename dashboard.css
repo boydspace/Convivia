@@ -1,4 +1,27 @@
 .cv-dashboard{max-width:1440px;margin-top:24px;color:#1d2327}
+.cv-mail{max-width:1050px;color:#1d2327}
+.cv-mail>form{margin:16px 0 22px}
+.cv-mail .nav-tab-wrapper{margin-top:18px}
+.cv-mail-content{margin-top:20px}
+.cv-mail-intro{font-size:14px;margin-bottom:18px}
+.cv-mail-card{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:20px;margin:0 0 16px;box-sizing:border-box}
+.cv-mail-card h2,.cv-mail-card h3{margin:0 0 8px;font-size:17px}
+.cv-mail-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cv-mail-card-head h2{margin:0}
+.cv-mail-status{font-weight:600;font-size:12px;padding:4px 10px;border-radius:30px;white-space:nowrap}
+.cv-mail-status.is-on{background:#e4f4e8;color:#166534}
+.cv-mail-status.is-off{background:#f0f0f1;color:#50575e}
+.cv-mail-triggers{margin:14px 0;box-shadow:none}
+.cv-mail-triggers td,.cv-mail-triggers th{padding:10px 12px;vertical-align:top}
+.cv-mail-editor{margin-top:14px;border-top:1px solid #e2e4e7;padding-top:12px}
+.cv-mail details summary{cursor:pointer;font-weight:600;color:#2271b1}
+.cv-mail-editor form{margin-top:14px}
+.cv-mail-example{background:#f6f7f7;border:1px solid #e2e4e7;border-radius:5px;padding:14px;margin:12px 0}
+.cv-mail-example pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:0}
+.cv-mail-presets{display:flex;flex-wrap:wrap;gap:6px}
+.cv-mail .form-table th{width:140px}
+.cv-mail .form-table tr[hidden]{display:none}
+@media(max-width:782px){.cv-mail-card{padding:14px}.cv-mail .nav-tab{margin-left:0}.cv-mail .form-table th{width:auto}}
 .cv-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 24px}
 .cv-header h1{font-size:30px;font-weight:650;line-height:1.25;margin:0;padding:0;letter-spacing:-.025em}
 .cv-header p{font-size:14px;color:#646970;margin:8px 0 0}

@@ -82,6 +82,7 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - Capacity is informational and counts active entries, including unpaid registrations. This release does not enforce capacity or collect payments.
 
 ## Communications
+- Communications has three separate views: Automatic emails (status, standard-message previews, editable welcome and reminder policy link), Send an email (one-time messages to registration contacts), and Email history (readable delivery states and local timestamps). Existing automation preferences and mail history are preserved.
 - Open Convivia > Communications, choose an event, and compose a plain-text message or start with an editable event details, reminder, payment reminder, or thank-you template.
 - Select all active registrations, paid, no completed payment, needs review, or an individual entry. Use the mapped registration email field. Duplicate addresses are combined; invalid addresses are skipped. Preview shows an example and the recipient list, and confirmation is required.
 - Leave scheduling blank for the next queue run, or pick a future date and time in the WordPress timezone. The preview lasts 15 minutes. A confirmed campaign uses the approved recipient snapshot; new entries are not automatically added. Prior to sending, eligibility and address are rechecked.

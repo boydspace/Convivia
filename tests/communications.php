@@ -11,6 +11,15 @@ function wp_timezone(){return new DateTimeZone('America/New_York');}
 function is_email($s){return filter_var($s,FILTER_VALIDATE_EMAIL);}
 function sanitize_text_field($s){return trim(strip_tags($s));}
 function sanitize_textarea_field($s){return trim(strip_tags($s));}
+function get_post_meta($id,$key,$single){return $GLOBALS['mail_test_meta'][$key]??'';}
+function get_the_title($id){return 'Example Dinner';}
+function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
+function esc_attr($s){return esc_html($s);}
+function esc_url($s){return esc_html($s);}
+function esc_textarea($s){return esc_html($s);}
+function admin_url($s){return '/wp-admin/'.$s;}
+function wp_nonce_field(...$args){}
+function checked($a,$b,$echo=true){return $a===$b?'checked="checked"':'';}
 class GFAPI {
     public static array $entries=[];
     public static function get_entries($form,$criteria,$sort,$paging,&$total){
@@ -114,4 +123,16 @@ for($i=1;$i<=250;$i++) GFAPI::$entries[]=array_replace($entry,['id'=>$i]);
 check(count(mail_entries(5))===250,'complete roster scan');
 GFAPI::$entries=array_fill(0,1001,$entry);
 check(mail_entries(5)===null,'oversize roster fails closed');
+check(Convivia\mail_tab([])==='automatic','automatic email overview is the landing page');
+check(Convivia\mail_tab(['template'=>'payment'])==='compose' && Convivia\mail_tab(['entry_id'=>1])==='compose','existing roster shortcuts still open composer');
+check(Convivia\mail_tab(['preview'=>'token'])==='compose','preview lands on composer');
+check(Convivia\mail_tab(['mail_notice'=>'queued'])==='history' && Convivia\mail_tab(['mail_page'=>2])==='history','queue and next page lead to history');
+check(Convivia\mail_tab(['mail_tab'=>'history'])==='history' && Convivia\mail_tab(['mail_tab'=>['invalid']])==='automatic','validated tab routing');
+check(Convivia\mail_state_label('accepted')==='Accepted by mail system','history does not promise inbox delivery');
+check(strpos(Convivia\mail_audience_label('attendee_welcome'),'individual attendee')!==false,'history explains recipient type');
+$GLOBALS['mail_test_meta']=['_convivia_settings'=>$groupSettings,'_convivia_receipt_enabled_at'=>time()-60,'_convivia_welcome_email'=>$welcome];
+ob_start(); Convivia\receipt_panel(9); Convivia\welcome_panel(9); $automatic=ob_get_clean();
+check(strpos($automatic,'Registration and payment emails')!==false && strpos($automatic,'Welcome email')!==false,'automatic panels render');
+check(strpos($automatic,'Preview the three standard emails')!==false && strpos($automatic,'Payment required: Example Dinner')!==false && strpos($automatic,'Preview saved welcome email')!==false,'actual templates preview without dispatch');
+check(strpos($automatic,'Compose email')===false,'automatic panels do not render composer');
 echo "Communication logic tests passed.\n";

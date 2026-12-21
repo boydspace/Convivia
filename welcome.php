@@ -62,13 +62,15 @@ function welcome_panel(int $event): void {
     $settings=event_settings($event);
     if (!advance_policy($settings) || empty($settings['attendee_slots'])) return;
     $config=welcome_config($event);$enabled=!empty($config['enabled_at']);
-    echo '<div class="card" style="max-width:850px"><h3>Attendee welcome email</h3><p>Send a personalized welcome to each attendee after the party is fully paid. The registration contact receives their separate payment receipt. Guests sharing an address each receive their own welcome.</p>';
+    echo '<section class="cv-mail-card"><div class="cv-mail-card-head"><h2>Welcome email</h2>'.mail_badge($enabled).'</div><p><strong>When:</strong> Full payment received. <strong>To:</strong> Every individual attendee.</p><p>Get your guests excited about the event. Each person receives a personalized email, even when two guests share an address.</p><details class="cv-mail-editor"><summary>Edit welcome email</summary>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_welcome_settings"><input type="hidden" name="event_id" value="'.esc_attr($event).'">';
     wp_nonce_field('convivia_welcome_settings_'.$event);
     printf('<p><label><input type="checkbox" name="enabled" value="1" %s> Automatically welcome paid attendees</label></p>',checked($enabled,true,false));
     printf('<p><label>Subject<br><input class="large-text" name="subject" required maxlength="200" value="%s"></label></p>',esc_attr($config['subject']));
     printf('<p><label>Message<br><textarea class="large-text" name="body" rows="9" required maxlength="10000">%s</textarea></label></p>',esc_textarea($config['body']));
-    echo '<p class="description">Personalize with {name}, {event}, {date}, {location}, {registration_url}. Applies to registrations or completed payments after enabling, not already-paid registrations. Pending welcomes are rechecked before sending; template edits apply to new queued messages.</p><button class="button button-primary">Save attendee welcome email</button></form></div>';
+    echo '<p class="description">Personalize with {name}, {event}, {date}, {location}, {registration_url}. Applies to new registrations or payments after enabling, not already-paid registrations.</p><button class="button button-primary">Save welcome email</button></form></details>';
+    [$subject,$body]=welcome_message(['name'=>'Alex'],$settings,$config,get_the_title($event));
+    printf('<details class="cv-mail-editor"><summary>Preview saved welcome email</summary><p class="description">Example using the name Alex. No email is sent.</p><div class="cv-mail-example"><strong>%s</strong><pre>%s</pre></div></details></section>',esc_html($subject),esc_html($body));
 }
 add_action('admin_post_convivia_welcome_settings',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
@@ -80,7 +82,7 @@ add_action('admin_post_convivia_welcome_settings',function(){
     if ($enabled && (!mail_context($event) || !ensure_party_table() || !ensure_mail_tables() || !ensure_mail_cron())) mail_redirect($event,'error');
     $next=['enabled_at'=>$enabled?((int)$old['enabled_at']?:time()):0,'subject'=>$subject,'body'=>$body];
     if ($next!==$old && !update_post_meta($event,'_convivia_welcome_email',wp_slash($next))) mail_redirect($event,'error');
-    wp_safe_redirect(mail_url($event));exit;
+    mail_redirect($event,'saved');
 });
 
 /** Each attendee gets their own unique campaign: repeated cron runs cannot create duplicate welcomes. */

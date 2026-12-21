@@ -168,8 +168,35 @@ function mail_entries(int $form_id): ?array {
     return count($entries)===(int)$total ? array_values($entries) : null;
 }
 
-function mail_url(int $event_id=0): string {
-    return add_query_arg(['page'=>'convivia-communications','event_id'=>$event_id],admin_url('admin.php'));
+function mail_url(int $event_id=0,string $tab=''): string {
+    $args=['page'=>'convivia-communications','event_id'=>$event_id];
+    if ($tab!=='') $args['mail_tab']=$tab;
+    return add_query_arg($args,admin_url('admin.php'));
+}
+
+function mail_tab(array $query): string {
+    $tab=$query['mail_tab']??'';
+    if (in_array($tab,['automatic','compose','history'],true)) return $tab;
+    if (isset($query['preview']) || isset($query['template']) || !empty($query['entry_id'])) return 'compose';
+    if (isset($query['mail_page']) || in_array($query['mail_notice']??'', ['queued','cancelled'],true)) return 'history';
+    return 'automatic';
+}
+
+function mail_state_label(string $state): string {
+    return ['pending'=>'Waiting to send','sending'=>'Sending','accepted'=>'Accepted by mail system','failed'=>'Failed','unknown'=>'Delivery uncertain','skipped'=>'No longer eligible','cancelled'=>'Cancelled','expired'=>'Expired','building'=>'Incomplete preparation'][$state]??'Unknown status';
+}
+
+function mail_audience_label(string $audience): string {
+    return ['receipt_confirmed'=>'Payment confirmed � registration contact','receipt_awaiting'=>'Cash/check instructions � registration contact','receipt_review'=>'Payment review � registration contact','attendee_welcome'=>'Welcome � individual attendee','advance_unpaid'=>'Automatic payment reminder � registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
+}
+
+function mail_local_date(string $value): string {
+    $stamp=strtotime($value.' UTC');
+    return $stamp===false?'Unknown date':wp_date('M j, Y g:i a T',$stamp);
+}
+
+function mail_badge(bool $enabled): string {
+    return '<span class="cv-mail-status '.($enabled?'is-on':'is-off').'">'.($enabled?'On':'Off').'</span>';
 }
 
 function mail_post_text(string $key): string {
@@ -191,26 +218,38 @@ add_action('admin_menu',function () {
 function mail_screen(): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'));
     $event_id=isset($_GET['event_id']) && is_scalar($_GET['event_id']) ? absint($_GET['event_id']) : 0;
-    echo '<div class="wrap"><h1>'.esc_html__('Communications','convivia').'</h1>';
+    $events=roster_events();
+    if (!$event_id && count($events)===1) $event_id=(int)$events[0]->ID;
+    $tab=mail_tab($_GET);
+    echo '<div class="wrap cv-mail"><h1>'.esc_html__('Communications','convivia').'</h1>';
     echo '<form method="get" action="'.esc_url(admin_url('admin.php')).'"><input type="hidden" name="page" value="convivia-communications"><label for="convivia-mail-event" class="screen-reader-text">'.esc_html__('Event','convivia').'</label><select id="convivia-mail-event" name="event_id"><option value="0">'.esc_html__('Choose an event','convivia').'</option>';
-    foreach (roster_events() as $event) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
+    foreach ($events as $event) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">'.esc_html__('Choose','convivia').'</button></form>';
     if (!$event_id || !roster_event($event_id)) { echo '</div>'; return; }
     $notices=['invalid'=>'Unable to prepare this email. Verify the event, mapped email field, audience, subject, body, and schedule. Bulk previews are limited to 1,000 entries and 500 recipients.',
         'queued'=>'Message queued. It will be processed by WordPress scheduled tasks.','cancelled'=>'Pending messages were cancelled. Messages already processing cannot be recalled.',
-        'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.'];
+        'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.','saved'=>'Automatic email settings saved.'];
     $notice=is_string($_GET['mail_notice']??null)?$_GET['mail_notice']:'';
     if (isset($notices[$notice]) && in_array($notice,['invalid','error','expired'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
-    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
-    echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
-    if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div>'; return; }
+    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled','saved'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
+    echo '<h2>'.esc_html(get_the_title($event_id)).'</h2><nav class="nav-tab-wrapper" aria-label="Email sections">';
+    foreach (['automatic'=>'Automatic emails','compose'=>'Send an email','history'=>'Email history'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
+    echo '</nav><div class="cv-mail-content">';
+    if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div></div>'; return; }
     $token=is_string($_GET['preview']??null)?$_GET['preview']:'';
     $preview=mail_token($token)?get_transient(mail_preview_key($token)):false;
-    if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
+    if ($tab==='history') render_mail_history($event_id);
     elseif (mail_context($event_id)===null) echo '<p>'.esc_html__('Configure a dedicated Gravity Forms form and a valid email field before composing messages.','convivia').'</p>';
-    else {receipt_panel($event_id);welcome_panel($event_id);render_mail_composer($event_id);}
-    render_mail_history($event_id);
-    echo '</div>';
+    elseif ($tab==='compose') {
+        if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
+        else render_mail_composer($event_id);
+    } else {
+        echo '<p class="cv-mail-intro">Set these up once. Convivia sends them when the listed action happens; you do not need to send them manually.</p>';
+        if (!advance_policy(event_settings($event_id))) echo '<p>Automatic payment emails are available for events that require advance payment.</p>';
+        else {receipt_panel($event_id);welcome_panel($event_id);mail_reminder_panel($event_id);}
+        echo '<p class="description">Automatic emails are processed by WordPress scheduled tasks. Character role emails are managed separately in <a href="'.esc_url(character_url($event_id)).'">Characters</a>.</p>';
+    }
+    echo '</div></div>';
 }
 
 function render_mail_composer(int $event_id): void {
@@ -222,18 +261,30 @@ function render_mail_composer(int $event_id): void {
     $settings=event_settings($event_id);
     $audience=$individual?'individual':($key==='payment'?(advance_policy($settings)?'offline_unpaid':'unpaid'):'all');
     if ($key==='payment' && advance_policy($settings)) $body="Hello {name},\n\nOur records show that a registration for {event} is awaiting cash or check payment.\n\n".wizard_policy_text($settings)."\n\nIf you have already paid, please contact the event organizer so we can verify our records. Do not pay twice. Thank you!";
-    echo '<h3>'.esc_html__('Compose email','convivia').'</h3><p>';
+    echo '<div class="cv-mail-card"><h2>Send a one-time email</h2><p>Choose a message, select the registration contacts who should receive it, then review before sending.</p><p class="cv-mail-presets">';
     foreach ($presets as $id=>$preset) printf('<a class="button%s" href="%s">%s</a> ', $id===$key?' button-primary':'',esc_url(add_query_arg(['template'=>$id,'entry_id'=>$individual],mail_url($event_id))),esc_html__($preset[0],'convivia'));
     echo '</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_preview"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'">';
     wp_nonce_field('convivia_mail_preview_'.$event_id);
     echo '<table class="form-table" role="presentation"><tr><th><label for="convivia-mail-audience">'.esc_html__('Recipients','convivia').'</label></th><td><select id="convivia-mail-audience" name="audience">';
     foreach (mail_audiences() as $value=>$label) printf('<option value="%s"%s>%s</option>',esc_attr($value),selected($audience,$value,false),esc_html__($label,'convivia'));
     echo '</select><p class="description">'.esc_html__('Only active registrations for this event can receive email. Most audiences combine duplicate addresses; cash/check reminders are per registration.','convivia').'</p></td></tr>';
-    printf('<tr><th><label for="convivia-mail-entry">%s</label></th><td><input type="number" min="1" id="convivia-mail-entry" name="entry_id" value="%s"><p class="description">%s</p></td></tr>',esc_html__('Entry ID','convivia'),esc_attr($individual?:''),esc_html__('Only used for One registration. Find the ID in the registration roster.','convivia'));
+    $entries=mail_entries((int)$settings['form_id']);
+    echo '<tr><th><label for="convivia-mail-entry">Registration contact</label></th><td>';
+    if ($entries!==null) {
+        echo '<select id="convivia-mail-entry" name="entry_id"><option value="">Choose a person</option>';
+        foreach ($entries as $entry) {
+            $email=mail_address($entry,$settings['mapping']);$id=(int)$entry['id'];
+            if (!$email) continue;
+            printf('<option value="%d"%s>%s</option>',$id,selected($individual,$id,false),esc_html(mail_name($entry,$settings['mapping']).' � '.$email.' (#'.$id.')'));
+        }
+        echo '</select>';
+    } else printf('<input type="number" min="1" id="convivia-mail-entry" name="entry_id" value="%s"><p>Contact list unavailable. Enter a registration number from the <a href="%s">registration roster</a>.</p>',esc_attr($individual?:''),esc_url(roster_url($event_id)));
+    echo '</td></tr>';
     printf('<tr><th><label for="convivia-mail-subject">%s</label></th><td><input required maxlength="200" class="large-text" id="convivia-mail-subject" name="subject" value="%s"></td></tr>',esc_html__('Subject','convivia'),esc_attr($subject));
     printf('<tr><th><label for="convivia-mail-body">%s</label></th><td><textarea required maxlength="10000" rows="12" class="large-text" id="convivia-mail-body" name="body">%s</textarea><p class="description">%s</p></td></tr>',esc_html__('Message','convivia'),esc_textarea($body),esc_html__('Plain text. Tags: {name}, {event}, {date}, {location}, {registration_url}.','convivia'));
     printf('<tr><th><label for="convivia-mail-due">%s</label></th><td><input type="datetime-local" id="convivia-mail-due" name="due"><p class="description">%s</p></td></tr>',esc_html__('Schedule (optional)','convivia'),esc_html(sprintf(__('Leave blank to queue for the next processing run. Times use %s.','convivia'),wp_timezone_string())));
-    echo '</table><p><button class="button button-primary">'.esc_html__('Preview recipients and email','convivia').'</button></p></form>';
+    echo '</table><p><button class="button button-primary">'.esc_html__('Review email and recipients','convivia').'</button></p></form></div>';
+    echo '<script>document.addEventListener("DOMContentLoaded",function(){const a=document.getElementById("convivia-mail-audience"),e=document.getElementById("convivia-mail-entry");if(!a||!e)return;function sync(){e.closest("tr").hidden=a.value!=="individual";e.disabled=a.value!=="individual";e.required=a.value==="individual";}a.addEventListener("change",sync);sync();});</script>';
 }
 
 function render_mail_preview(string $token,array $preview): void {
@@ -247,11 +298,13 @@ function render_mail_preview(string $token,array $preview): void {
     echo '</ul></details><p class="description">'.esc_html__('Recipients are rechecked before sending. Registrations that are no longer eligible will be skipped.','convivia').'</p>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_queue"><input type="hidden" name="token" value="'.esc_attr($token).'"><input type="hidden" name="event_id" value="'.esc_attr($preview['event_id']).'">';
     wp_nonce_field('convivia_mail_queue_'.$token);
-    printf('<button class="button button-primary">%s</button> <a class="button" href="%s">%s</a></form></div>',esc_html__('Confirm and queue email','convivia'),esc_url(mail_url($preview['event_id'])),esc_html__('Cancel','convivia'));
+    printf('<button class="button button-primary">%s</button> <a class="button" href="%s">%s</a></form></div>',esc_html($preview['scheduled']?'Schedule email':'Send email'),esc_url(mail_url($preview['event_id'],'compose')),esc_html__('Cancel','convivia'));
 }
 
 function mail_redirect(int $event_id,string $notice): void {
-    wp_safe_redirect(add_query_arg('mail_notice',$notice,mail_url($event_id))); exit;
+    $action=mail_post_text('action');
+    $tab=in_array($notice,['queued','cancelled'],true)||$action==='convivia_mail_cancel'?'history':(in_array($action,['convivia_mail_preview','convivia_mail_queue'],true)?'compose':'automatic');
+    wp_safe_redirect(add_query_arg('mail_notice',$notice,mail_url($event_id,$tab))); exit;
 }
 
 add_action('admin_post_convivia_mail_preview',function () {
@@ -375,11 +428,27 @@ function receipt_panel(int $event): void {
     $settings=event_settings($event);
     if (!advance_policy($settings)) return;
     $enabled=(int)get_post_meta($event,'_convivia_receipt_enabled_at',true);
-    echo '<div class="card" style="max-width:850px"><h3>Automatic registration emails</h3><p><strong>'.($enabled?'Enabled':'Not enabled').'</strong></p><ul style="list-style:disc;padding-left:20px"><li>Full payment received: registration confirmation and amount.</li><li>Cash or check selected: payment amount, instructions, deadline and provisional reservation notice.</li><li>Payment cannot be verified: registration received, not confirmed, do not pay twice.</li></ul><p>When a new unpaid registration is paid, Convivia queues its confirmation. Messages are sent by WordPress scheduled tasks, once per registration and message type. Before enabling, review any Gravity Forms customer notifications to avoid duplicates. Earlier registrations are not emailed automatically.</p>';
+    echo '<section class="cv-mail-card"><div class="cv-mail-card-head"><h2>Registration and payment emails</h2>'.mail_badge((bool)$enabled).'</div><p>To the person who made the registration.</p><table class="widefat striped cv-mail-triggers"><thead><tr><th>When this happens</th><th>Email sent</th></tr></thead><tbody><tr><td>Full payment received (online, cash or check)</td><td>Registration confirmed and payment amount</td></tr><tr><td>Cash or check selected, still unpaid</td><td>Payment instructions, amount owed and deadline</td></tr><tr><td>Payment cannot be verified</td><td>Registration received; do not pay again until reviewed</td></tr></tbody></table><p class="description">These standard messages are automatic for registrations created after enabling. Payment instructions come from the event payment policy.</p>';
+    $exampleSettings=array_replace($settings,['mapping'=>['first_name'=>'sample_name','payment_method'=>'sample_method','quantity'=>'sample_quantity']]);
+    $example=['id'=>123,'sample_name'=>'Alex','sample_method'=>'cash','sample_quantity'=>'1','currency'=>'USD'];
+    echo '<details class="cv-mail-editor"><summary>Preview the three standard emails</summary><p class="description">Illustrative registration for one guest; no email is sent.</p>';
+    foreach (['receipt_confirmed','receipt_awaiting','receipt_review'] as $kind) {
+        [$subject,$body]=receipt_message($kind,$example,$exampleSettings,get_the_title($event));
+        printf('<div class="cv-mail-example"><strong>%s</strong><pre>%s</pre></div>',esc_html($subject),esc_html($body));
+    }
+    echo '</details>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_receipt_settings"><input type="hidden" name="event_id" value="'.esc_attr($event).'"><input type="hidden" name="enabled" value="'.($enabled?'0':'1').'">';
     wp_nonce_field('convivia_receipt_settings_'.$event);
     if (!$enabled) echo '<p><label><input type="checkbox" name="confirmed" value="1" required> I reviewed existing notifications and want to enable these automatic emails for new registrations.</label></p>';
-    echo '<button class="button button-primary">'.($enabled?'Disable automatic registration emails':'Enable automatic registration emails').'</button></form></div>';
+    echo '<button class="button'.($enabled?'':' button-primary').'">'.($enabled?'Turn off registration emails':'Turn on registration emails').'</button></form></section>';
+}
+
+function mail_reminder_panel(int $event): void {
+    $settings=event_settings($event);$days=(int)($settings['payment_reminder_days']??0);$enabled=in_array($days,[1,2,3,7],true);
+    echo '<section class="cv-mail-card"><div class="cv-mail-card-head"><h2>Unpaid registration reminder</h2>'.mail_badge($enabled).'</div><p>To registration contacts still waiting to pay by cash or check. Paid registrations are excluded.</p>';
+    echo $enabled?'<p><strong>One reminder '.esc_html((string)$days).' '.($days===1?'day':'days').' before the payment deadline.</strong></p>':'<p>No automatic reminder is configured.</p>';
+    printf('<p><a class="button" href="%s">Manage payment deadline and reminder</a></p>',esc_url(dashboard_url($event).'#cv-payment-policy'));
+    printf('<p><a href="%s">Send a payment reminder manually</a></p></section>',esc_url(add_query_arg('template','payment',mail_url($event,'compose'))));
 }
 add_action('admin_post_convivia_receipt_settings',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
@@ -390,7 +459,7 @@ add_action('admin_post_convivia_receipt_settings',function(){
         if (mail_post_text('confirmed')!=='1' || !advance_policy(event_settings($event)) || !mail_context($event) || !ensure_mail_tables() || !ensure_mail_cron()) mail_redirect($event,'error');
         if (!(int)get_post_meta($event,'_convivia_receipt_enabled_at',true) && !update_post_meta($event,'_convivia_receipt_enabled_at',time())) mail_redirect($event,'error');
     } else delete_post_meta($event,'_convivia_receipt_enabled_at');
-    wp_safe_redirect(mail_url($event));exit;
+    mail_redirect($event,'saved');
 });
 
 /** Reconcile new entries via the existing durable mail queue, even if a payment hook is delayed. */
@@ -509,15 +578,15 @@ function render_mail_history(int $event_id): void {
     [$campaigns,$deliveries]=mail_tables();
     $page=isset($_GET['mail_page']) && is_scalar($_GET['mail_page'])?max(1,min(100000,absint($_GET['mail_page']))):1;
     $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $campaigns WHERE event_id=%d ORDER BY id DESC LIMIT 20 OFFSET %d",$event_id,($page-1)*20),ARRAY_A);
-    echo '<h2>'.esc_html__('Email history','convivia').'</h2><p class="description">'.esc_html__('Accepted means WordPress accepted the mail request, not confirmed inbox delivery. Failed or unknown messages are not automatically repeated.','convivia').'</p>';
+    echo '<h2>'.esc_html__('Email history','convivia').'</h2><p class="description">'.esc_html__('Accepted by mail system means WordPress accepted the message for delivery; it does not prove it reached the inbox. Failed or uncertain messages are not automatically resent.','convivia').'</p>';
     if (!is_array($rows)) { echo '<p>'.esc_html__('History unavailable.','convivia').'</p>'; return; }
     if (!$rows) echo '<p>'.esc_html__('No email campaigns yet.','convivia').'</p>';
     foreach ($rows as $row) {
         $stats=$wpdb->get_results($wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d GROUP BY state",$row['id']),ARRAY_A);
         $labels=[]; $pending=0;
-        foreach ($stats??[] as $stat) { $labels[]=$stat['state'].': '.$stat['total']; if ($stat['state']==='pending') $pending=(int)$stat['total']; }
-        printf('<div class="card" style="max-width:850px"><h3>%s</h3><p>%s</p><p>%s</p>',esc_html($row['subject']),esc_html(sprintf(__('Due: %s UTC | Audience: %s | Created by #%d','convivia'),$row['due_at'],$row['audience'],$row['created_by'])),esc_html(implode(' | ',$labels)));
-        if ($row['state']==='cancelled' || $row['state']==='building') echo '<p>'.esc_html($row['state']).'</p>';
+        foreach ($stats??[] as $stat) { $labels[]=mail_state_label($stat['state']).': '.$stat['total']; if ($stat['state']==='pending') $pending=(int)$stat['total']; }
+        printf('<div class="cv-mail-card"><h3>%s</h3><p class="description">%s � %s</p><p><strong>%s</strong></p>',esc_html($row['subject']),esc_html(mail_audience_label($row['audience'])),esc_html(mail_local_date($row['due_at'])),esc_html($labels?implode(' | ',$labels):'No recipient records'));
+        if ($row['state']==='cancelled' || $row['state']==='building') echo '<p>'.esc_html(mail_state_label($row['state'])).'</p>';
         if ($row['state']==='queued' && $pending) {
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_cancel"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'"><input type="hidden" name="campaign_id" value="'.esc_attr($row['id']).'">';
             wp_nonce_field('convivia_mail_cancel_'.$event_id.'_'.$row['id']);
@@ -525,7 +594,7 @@ function render_mail_history(int $event_id): void {
         }
         $logs=$wpdb->get_results($wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d ORDER BY id LIMIT 500",$row['id']),ARRAY_A);
         echo '<details><summary>'.esc_html__('Recipient history','convivia').'</summary><ul>';
-        foreach ($logs??[] as $log) printf('<li>%s (#%d): %s (%s UTC)</li>',esc_html($log['recipient']),$log['entry_id'],esc_html($log['state']),esc_html($log['updated_at']));
+        foreach ($logs??[] as $log) printf('<li>%s (Registration #%d): %s � %s</li>',esc_html($log['recipient']),$log['entry_id'],esc_html(mail_state_label($log['state'])),esc_html(mail_local_date($log['updated_at'])));
         echo '</ul></details></div>';
     }
     echo '<p>';
