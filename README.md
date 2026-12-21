@@ -2,7 +2,15 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.9.0 adds private per-event character management and individual character delivery.** The v0.8.0 guided registration form creator is retained; existing forms and entries are not modified.
+**Version 0.10.0 adds individual event-day attendance.** Payment remains at registration level. The version 0.9 character library and individual emails are retained.
+
+## Individual event day
+- Before the event, save named attendee rosters in Convivia > Registrations > Attendees. Save complete groups in bulk or manually review them. In Event day, search by contact, individual attendee, character name or registration number.
+- Check in and undo each saved named attendee separately. Counts show actual individual arrivals; a partial party remains partially checked in. The existing registration-wide cash/check collection remains separate.
+- Existing party check-ins are preserved. An active party check-in and individual check-in cannot coexist for the same registration; a party without saved individual names retains the legacy party check-in option. Changed roster revisions or guest counts are flagged; an administrator can reverse the entire affected record in history and recheck the current names.
+- Door volunteers see character names only, never private character instructions. Administrators can print an attendee/character roster with payment and arrival labels; the existing registration-level CSV remains available.
+- Generated-form walk-ins use one named attendee per registration and save the attendee roster when possible. Legacy mapped forms retain group walk-ins. No Gravity Forms payment or email workflows are run when creating walk-ins.
+- Each individual check/undo preserves a timestamp and operator in the check-in record. A revision predicate and the existing unique active-entry constraint prevent double counting or lost concurrent updates. The v0.8.0 guided registration form creator is retained; existing forms and entries are not modified.
 
 ## Character events
 1. Open Convivia > Characters and choose an event, or use the Characters card on the event dashboard.

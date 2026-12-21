@@ -37,3 +37,5 @@
   .convivia-door-tools label { width:100%; }
   .convivia-arrival-actions .button { width:100%; }
 }
+
+.cv-individual-list{grid-column:1/-1;border-top:1px solid #dcdcde;padding-top:10px}.cv-individual-list h4{margin:0 0 8px}.cv-individual-row{display:grid;grid-template-columns:minmax(140px,1fr) auto auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eee}.cv-individual-row small{display:block;color:#50575e;margin-top:4px}.cv-individual-row form{margin:0}.cv-print-roster table{margin-top:14px}.cv-print-roster td{padding:10px}@media(max-width:600px){.cv-individual-row{grid-template-columns:1fr auto}.cv-individual-row form{grid-column:1/-1}}@media print{#adminmenumain,#wpadminbar,#wpfooter,.convivia-door-picker,.cv-no-print,.convivia-door>h1,.convivia-door>h2,.notice{display:none!important}#wpcontent,#wpbody-content{margin:0!important;padding:0!important}.cv-print-roster{color:#000}.cv-print-roster table{border-collapse:collapse;width:100%}.cv-print-roster td,.cv-print-roster th{border:1px solid #aaa;padding:7px}tr{break-inside:avoid}}

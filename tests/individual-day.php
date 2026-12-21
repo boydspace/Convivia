@@ -1,0 +1,56 @@
+<?php
+define('ABSPATH',__DIR__);
+define('Convivia\EVENT_TYPE','convivia_event');
+function add_action(...$args){}
+function add_filter(...$args){}
+function register_deactivation_hook(...$args){}
+function __($s,$d=''){return $s;}
+function is_email($s){return filter_var($s,FILTER_VALIDATE_EMAIL);}
+function sanitize_text_field($s){return trim(strip_tags($s));}
+function sanitize_textarea_field($s){return trim(strip_tags($s));}
+require __DIR__.'/../events.php';
+require __DIR__.'/../registrations.php';
+require __DIR__.'/../communications.php';
+require __DIR__.'/../attendees.php';
+require __DIR__.'/../characters.php';
+require __DIR__.'/../event-day.php';
+require __DIR__.'/../individual-day.php';
+use function Convivia\individual_change;
+use function Convivia\individual_payload;
+use function Convivia\individual_roster_state;
+use function Convivia\door_check_state;
+use function Convivia\door_summary;
+use function Convivia\walkin_entry;
+use function Convivia\walkin_mapping;
+function check($condition,$label){if(!$condition){fwrite(STDERR,"FAIL: $label\n");exit(1);}}
+$people=[1=>['name'=>'Guest One','fingerprint'=>str_repeat('a',64),'character'=>'Host'],2=>['name'=>'Guest Two','fingerprint'=>str_repeat('b',64),'character'=>'Partner']];
+$now='2027-02-05 23:00:00';
+$p=individual_change(null,$people,1,'check',7,$now);
+check(count($p['active'])===1 && count($p['history'])===1,'first arrival');
+$row=['mode'=>'individual','event_id'=>8,'form_id'=>5,'entry_id'=>10,'expected_guests'=>2,'guests'=>1,'individuals'=>json_encode($p)];
+$settings=['form_id'=>5,'mapping'=>['quantity'=>'3']];
+$entry=['id'=>10,'form_id'=>5,'status'=>'active','3'=>'2'];
+check(door_check_state($entry,$settings,$row,8)==='partial','partial party status');
+check(door_summary([$entry],$settings,[10=>$row],[],8)['checked_guests']===1,'only arrived attendee counted');
+check(individual_change($row,$people,1,'check',7,$now)===null,'duplicate individual check blocked');
+$p=individual_change($row,$people,2,'check',7,$now);$row['individuals']=json_encode($p);$row['guests']=2;
+check(door_check_state($entry,$settings,$row,8)==='checked','all arrived');
+$changed=$people;$changed[1]['fingerprint']=str_repeat('c',64);
+check(individual_roster_state($row,$changed)==='review' && individual_change($row,$changed,2,'undo',7,$now)===null,'changed roster requires review');
+check(door_check_state(array_replace($entry,[3=>'3']),$settings,$row,8)==='changed','changed quantity flagged');
+check(door_check_state($entry,$settings,$row,9)==='conflict','cross event blocked');
+$p=individual_change($row,$people,1,'undo',7,$now);$row['individuals']=json_encode($p);$row['guests']=1;
+check(door_check_state($entry,$settings,$row,8)==='partial' && count($p['history'])===3,'undo leaves other arrival and records history');
+$p=individual_change($row,$people,2,'undo',7,$now);
+check(count($p['active'])===0 && count($p['history'])===4,'last undo retains history');
+check(individual_change(['mode'=>'party'],$people,1,'check',7,$now)===null,'legacy party record blocks individual');
+check(individual_payload(array_replace($row,['individuals'=>'bad']))===null,'corrupt payload refused');
+$generated=['form_id'=>5,'generated_form'=>true,'mapping'=>['first_name'=>'1','last_name'=>'2','quantity'=>'3','email'=>'4'],'attendee_slots'=>[['first'=>'5','last'=>'6','email'=>'7']]];
+$form=['fields'=>[(object)['id'=>1,'type'=>'text'],(object)['id'=>2,'type'=>'text'],(object)['id'=>3,'type'=>'select'],(object)['id'=>4,'type'=>'email']]];
+$mapping=walkin_mapping($generated,$form);
+check($mapping==$generated['mapping'],'free generated form quantity dropdown supported');
+$input=['first'=>'Walk','last'=>'In','email'=>'walk@example.test','quantity'=>'1'];
+$walk=walkin_entry($input,$generated,$mapping,'USD');
+check($walk['5']==='Walk' && $walk['6']==='In' && $walk['7']==='walk@example.test','walk-in attendee mapping');
+check(walkin_entry(array_replace($input,['quantity'=>'2']),$generated,$mapping,'USD')===null,'generated walk-in uses one named attendee');
+echo "Individual attendance tests passed.\n";

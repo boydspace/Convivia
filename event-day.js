@@ -1,5 +1,7 @@
 (() => {
     "use strict";
+    const printButton = document.getElementById('cv-print-roster');
+    if (printButton) printButton.addEventListener('click', () => window.print());
     const search = document.getElementById("convivia-arrival-search");
     const filter = document.getElementById("convivia-arrival-filter");
     const count = document.getElementById("convivia-arrival-count");
@@ -12,7 +14,7 @@
         for (const row of rows) {
             const matches = normalize(row.dataset.search || "").includes(query);
             const selected = filter.value;
-            const status = selected === "all" || row.dataset.state === selected ||
+            const status = selected === "all" || row.dataset.state === selected || (selected === 'waiting' && row.dataset.state === 'partial') ||
                 (selected === "review" && row.dataset.review === "1");
             row.hidden = !(matches && status);
             if (!row.hidden) visible++;
