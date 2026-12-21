@@ -137,11 +137,12 @@ function dashboard_capacity(array $settings,array $metrics): void {
 }
 
 function dashboard_event_links(int $id): void {
-    printf('<div class="cv-action-grid"><a class="cv-action" href="%s"><span class="dashicons dashicons-groups"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-email-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-yes-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-admin-generic"></span><strong>%s</strong><small>%s</small></a></div>',
+    printf('<div class="cv-action-grid"><a class="cv-action" href="%s"><span class="dashicons dashicons-groups"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-email-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-yes-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-admin-generic"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-id"></span><strong>%s</strong><small>%s</small></a></div>',
         esc_url(roster_url($id)),esc_html__('Registrations','convivia'),esc_html__('Guests and payment records','convivia'),
         esc_url(mail_url($id)),esc_html__('Communications','convivia'),esc_html__('Compose and schedule email','convivia'),
         esc_url(door_url($id)),esc_html__('Event day','convivia'),esc_html__('Check-in, walk-ins and attendance','convivia'),
-        esc_url(get_edit_post_link($id)),esc_html__('Event settings','convivia'),esc_html__('Details and form mapping','convivia'));
+        esc_url(get_edit_post_link($id)),esc_html__('Event settings','convivia'),esc_html__('Details and form mapping','convivia'),
+        esc_url(character_url($id)),esc_html__('Characters','convivia'),esc_html__('Roles and individual assignments','convivia'));
 }
 
 function dashboard_lifecycle_badge(array $settings): void {
@@ -285,7 +286,7 @@ function dashboard(): void {
 }
 
 add_action('admin_enqueue_scripts',function(){
-    if (current_user_can('manage_options') && isset($_GET['page']) && $_GET['page']==='convivia')
+    if (current_user_can('manage_options') && isset($_GET['page']) && in_array($_GET['page'],['convivia','convivia-characters'],true))
         wp_enqueue_style('convivia-dashboard',plugins_url('dashboard.css',__FILE__),[],VERSION);
 });
 
