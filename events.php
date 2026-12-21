@@ -11,7 +11,9 @@ function event_defaults(): array {
 
 function event_settings(int $id): array {
     $saved = get_post_meta($id, EVENT_META, true);
-    return array_replace(event_defaults(), is_array($saved) ? $saved : []);
+    $settings = array_replace(event_defaults(), is_array($saved) ? $saved : []);
+    $settings['lifecycle'] = get_post_meta($id, '_convivia_lifecycle', true) ?: 'planning';
+    return $settings;
 }
 
 function mapping_labels(): array {
@@ -178,7 +180,8 @@ add_action('save_post_' . EVENT_TYPE, function ($post_id) {
         || !is_string($_POST['convivia_event_nonce'] ?? null) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['convivia_event_nonce'])), 'convivia_save_event')
         || !is_array($_POST['convivia_event'] ?? null)) return;
     [$settings, $errors] = sanitize_event_settings(wp_unslash($_POST['convivia_event']), event_settings($post_id), available_forms());
-    update_post_meta($post_id, EVENT_META, $settings);
+    unset($settings['lifecycle']);
+    update_post_meta($post_id, EVENT_META, wp_slash($settings));
     if ($errors) add_filter('redirect_post_location', static fn($url) => add_query_arg('convivia_invalid', implode(',', $errors), $url));
 });
 
