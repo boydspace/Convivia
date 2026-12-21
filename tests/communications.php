@@ -20,6 +20,9 @@ function esc_textarea($s){return esc_html($s);}
 function admin_url($s){return '/wp-admin/'.$s;}
 function wp_nonce_field(...$args){}
 function checked($a,$b,$echo=true){return $a===$b?'checked="checked"':'';}
+function selected($a,$b,$echo=true){return $a==$b?'selected="selected"':'';}
+function add_query_arg($key,$value=null,$url=''){if(is_array($key))return (string)$value.'?'.http_build_query($key);return $url.(strpos($url,'?')===false?'?':'&').http_build_query([$key=>$value]);}
+function wp_get_current_user(){return (object)['user_email'=>'admin@example.com'];}
 class GFAPI {
     public static array $entries=[];
     public static function get_entries($form,$criteria,$sort,$paging,&$total){
@@ -31,6 +34,8 @@ require __DIR__.'/../registrations.php';
 require __DIR__.'/../communications.php';
 require __DIR__.'/../attendees.php';
 require __DIR__.'/../welcome.php';
+require __DIR__.'/../mail-workflow.php';
+require __DIR__.'/../characters.php';
 use function Convivia\mail_collect;
 use function Convivia\mail_render;
 use function Convivia\mail_due;
@@ -135,4 +140,20 @@ ob_start(); Convivia\receipt_panel(9); Convivia\welcome_panel(9); $automatic=ob_
 check(strpos($automatic,'Registration and payment emails')!==false && strpos($automatic,'Welcome email')!==false,'automatic panels render');
 check(strpos($automatic,'Preview the three standard emails')!==false && strpos($automatic,'Payment required: Example Dinner')!==false && strpos($automatic,'Preview saved welcome email')!==false,'actual templates preview without dispatch');
 check(strpos($automatic,'Compose email')===false,'automatic panels do not render composer');
+check(Convivia\workflow_receipt_enabled($opted,9,'receipt_awaiting')===$opted['receipt_enabled_at'],'legacy opt-in carried forward');
+$GLOBALS['mail_test_meta']['_convivia_mail_template_receipt_awaiting']=['enabled_at'=>0,'subject'=>'Pay for {event}','body'=>'Hello {name}, please pay soon.'];
+check(Convivia\receipt_kind($newEntry,$opted,null,9)===null,'individual payment-required toggle suppresses its own email');
+check(Convivia\receipt_kind($gateway,$opted,null,9)==='receipt_confirmed','disabling one type does not disable another');
+[$customSubject,$customBody]=Convivia\workflow_payment_message('receipt_awaiting',$newEntry,$opted,'Dinner',9);
+check($customSubject==='Pay for Dinner' && strpos($customBody,'Hello Sam, please pay soon.')!==false && strpos($customBody,'Amount due: $10.00')!==false && strpos($customBody,'not confirmed')!==false,'customized text retains mandatory payment facts');
+$GLOBALS['mail_test_meta']['_convivia_mail_template_advance_unpaid']=['days'=>0];
+check(!Convivia\advance_reminder_due($policy,time(),9),'workflow reminder off overrides legacy schedule');
+check(Convivia\workflow_mail_config(9,'attendee_welcome',$groupSettings)===$welcome,'existing welcome template and opt-in retained');
+[$sampleSubject,$sampleBody]=Convivia\workflow_mail_sample('receipt_confirmed',$opted,'Dinner',Convivia\workflow_mail_config(9,'receipt_confirmed',$opted));
+check(strpos($sampleBody,'Hello Alex')!==false && strpos($sampleBody,'Registration #123')!==false,'test sample uses fictional person and registration');
+$_GET=[];ob_start();Convivia\workflow_mail_screen(9);$workflow=ob_get_clean();
+check(strpos($workflow,'Email workflow')!==false && strpos($workflow,'Character assignment')!==false && substr_count($workflow,'Edit email')===5,'workflow lists each automatic email and manual role workflow');
+$_GET=['mail_edit'=>'receipt_awaiting'];ob_start();Convivia\workflow_mail_screen(9);$editor=ob_get_clean();
+check(strpos($editor,'Preview saved email')!==false && strpos($editor,'Pay for Dinner')===false && strpos($editor,'Pay for Example Dinner')!==false && strpos($editor,'admin@example.com')!==false,'editor displays rendered saved email and self-test destination');
+check(strpos($editor,'Amount due: $10.00')!==false,'editor previews mandatory payment facts');
 echo "Communication logic tests passed.\n";

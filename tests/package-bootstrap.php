@@ -8,7 +8,7 @@ function register_deactivation_hook(...$args) {}
 
 $plugin = $argv[1] ?? __DIR__ . '/../convivia.php';
 require $plugin;
-if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel')) {
+if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel') || !function_exists('Convivia\\workflow_mail_screen')) {
     fwrite(STDERR, "Packaged Convivia did not load its welcome module.\n");
     exit(1);
 }

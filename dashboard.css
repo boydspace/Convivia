@@ -19,6 +19,13 @@
 .cv-mail-example{background:#f6f7f7;border:1px solid #e2e4e7;border-radius:5px;padding:14px;margin:12px 0}
 .cv-mail-example pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:0}
 .cv-mail-presets{display:flex;flex-wrap:wrap;gap:6px}
+.cv-mail-workflow{margin-top:18px;border-top:1px solid #dcdcde}
+.cv-mail-workflow-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:15px;align-items:center;padding:16px 0;border-bottom:1px solid #e2e4e7}
+.cv-mail-workflow-row:last-child{border-bottom:0;padding-bottom:0}
+.cv-mail-workflow-row h3{font-size:16px;margin:0 0 5px}
+.cv-mail-workflow-row p{margin:3px 0}
+.cv-mail-workflow-row .button{text-align:center;min-width:100px}
+@media(max-width:600px){.cv-mail-workflow-row{grid-template-columns:1fr auto}.cv-mail-workflow-row>div{grid-column:1/-1}.cv-mail-workflow-row .button{justify-self:end}}
 .cv-mail .form-table th{width:140px}
 .cv-mail .form-table tr[hidden]{display:none}
 @media(max-width:782px){.cv-mail-card{padding:14px}.cv-mail .nav-tab{margin-left:0}.cv-mail .form-table th{width:auto}}

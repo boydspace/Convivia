@@ -228,12 +228,12 @@ function mail_screen(): void {
     if (!$event_id || !roster_event($event_id)) { echo '</div>'; return; }
     $notices=['invalid'=>'Unable to prepare this email. Verify the event, mapped email field, audience, subject, body, and schedule. Bulk previews are limited to 1,000 entries and 500 recipients.',
         'queued'=>'Message queued. It will be processed by WordPress scheduled tasks.','cancelled'=>'Pending messages were cancelled. Messages already processing cannot be recalled.',
-        'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.','saved'=>'Automatic email settings saved.'];
+        'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.','saved'=>'Email settings saved.','test_sent'=>'Test email accepted by the mail system. Check your inbox.','test_failed'=>'The test email could not be sent. Check your mail configuration.','test_wait'=>'Wait 30 seconds between tests and verify your account email address.'];
     $notice=is_string($_GET['mail_notice']??null)?$_GET['mail_notice']:'';
     if (isset($notices[$notice]) && in_array($notice,['invalid','error','expired'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
-    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled','saved'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
+    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled','saved','test_sent'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2><nav class="nav-tab-wrapper" aria-label="Email sections">';
-    foreach (['automatic'=>'Automatic emails','compose'=>'Send an email','history'=>'Email history'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
+    foreach (['automatic'=>'Email workflow','compose'=>'Send a message','history'=>'Email activity'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
     echo '</nav><div class="cv-mail-content">';
     if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div></div>'; return; }
     $token=is_string($_GET['preview']??null)?$_GET['preview']:'';
@@ -243,12 +243,7 @@ function mail_screen(): void {
     elseif ($tab==='compose') {
         if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
         else render_mail_composer($event_id);
-    } else {
-        echo '<p class="cv-mail-intro">Set these up once. Convivia sends them when the listed action happens; you do not need to send them manually.</p>';
-        if (!advance_policy(event_settings($event_id))) echo '<p>Automatic payment emails are available for events that require advance payment.</p>';
-        else {receipt_panel($event_id);welcome_panel($event_id);mail_reminder_panel($event_id);}
-        echo '<p class="description">Automatic emails are processed by WordPress scheduled tasks. Character role emails are managed separately in <a href="'.esc_url(character_url($event_id)).'">Characters</a>.</p>';
-    }
+    } else workflow_mail_screen($event_id);
     echo '</div></div>';
 }
 
@@ -389,7 +384,7 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     $eligible=in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)
         ? receipt_kind($entry,$settings,$cash[$id]??null,(int)$row['event_id'])===$row['audience'] && ($row['token']??'')===receipt_token((int)$row['event_id'],(int)$row['form_id'],$id,$row['audience'])
         : ($row['audience']==='advance_unpaid'
-        ? (advance_reminder_due($settings,time()) && ($row['token']??'')===advance_reminder_token((int)$row['event_id'],$settings) && reservation_unpaid_offline($entry,$settings,$cash[$id]??null,(int)$row['event_id']))
+        ? (advance_reminder_due($settings,time(),(int)$row['event_id']) && ($row['token']??'')===advance_reminder_token((int)$row['event_id'],$settings) && reservation_unpaid_offline($entry,$settings,$cash[$id]??null,(int)$row['event_id']))
         : mail_reservation_matches($row['audience'],$entry,$settings,$cash[$id]??null,(int)$row['event_id'],$id));
     return (int)$settings['form_id']===(int)$row['form_id'] && $settings['mapping']['email']===$row['email_field']
         && (int)($entry['id']??0)===$id && (int)($entry['form_id']??0)===(int)$row['form_id']
@@ -399,14 +394,13 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
 
 /** Automatic registration messages are opt-in and never backfill older registrations. */
 function receipt_kind(array $entry,array $settings,?array $record,int $event): ?string {
-    $enabled=(int)($settings['receipt_enabled_at']??0);
     $date=(string)($entry['date_created']??'');
     $created=preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',$date)?strtotime($date.' UTC'):false;
-    if (!$enabled || !$created || $created<=$enabled || !advance_policy($settings) || ($entry['status']??'')!=='active'
+    if (!$created || !advance_policy($settings) || ($entry['status']??'')!=='active'
         || (int)($entry['form_id']??0)!==(int)$settings['form_id'] || in_array($settings['lifecycle']??'planning',['completed','archived'],true)) return null;
-    if (reservation_state($entry,$settings,$record,$event)==='confirmed') return 'receipt_confirmed';
-    if (reservation_unpaid_offline($entry,$settings,$record,$event)) return 'receipt_awaiting';
-    return 'receipt_review';
+    $kind=reservation_state($entry,$settings,$record,$event)==='confirmed'?'receipt_confirmed':(reservation_unpaid_offline($entry,$settings,$record,$event)?'receipt_awaiting':'receipt_review');
+    $enabled=workflow_receipt_enabled($settings,$event,$kind);
+    return $enabled && $created>$enabled?$kind:null;
 }
 function receipt_token(int $event,int $form,int $entry,string $kind): string {
     return substr(hash('sha256',"receipt:$event:$form:$entry:$kind"),0,36);
@@ -468,7 +462,8 @@ add_action(MAIL_HOOK,function(){
     global $wpdb;[$campaigns,$deliveries]=mail_tables();
     foreach (roster_events() as $event) {
         $id=(int)$event->ID;
-        if (!(int)get_post_meta($id,'_convivia_receipt_enabled_at',true)) continue;
+        $base=event_settings($id);
+        if (!workflow_receipt_enabled($base,$id,'receipt_confirmed')&&!workflow_receipt_enabled($base,$id,'receipt_awaiting')&&!workflow_receipt_enabled($base,$id,'receipt_review')) continue;
         $context=mail_context($id);if (!$context) continue;
         [$settings,$cash]=$context;$fid=(int)$settings['form_id'];$entries=mail_entries($fid);
         if ($entries===null) continue;
@@ -479,7 +474,7 @@ add_action(MAIL_HOOK,function(){
             if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",$token))) continue;
             if ($kind!=='receipt_confirmed' && $wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",receipt_token($id,$fid,$eid,'receipt_confirmed')))) continue;
             $email=mail_address($entry,$settings['mapping']);if (!$email) continue;
-            [$subject,$body]=receipt_message($kind,$entry,$settings,get_the_title($id));if (!mail_subject_valid($subject)) continue;
+            [$subject,$body]=workflow_payment_message($kind,$entry,$settings,get_the_title($id),$id);if (!mail_subject_valid($subject)||strlen($body)>20000) continue;
             $now=current_time('mysql',true);
             if ($wpdb->insert($campaigns,['token'=>$token,'event_id'=>$id,'form_id'=>$fid,'email_field'=>$settings['mapping']['email'],'audience'=>$kind,'subject'=>$subject,'created_by'=>0,'created_at'=>$now,'due_at'=>$now,'state'=>'building'])!==1) continue;
             $cid=(int)$wpdb->insert_id;
@@ -489,8 +484,8 @@ add_action(MAIL_HOOK,function(){
     }
 },4);
 
-function advance_reminder_due(array $settings,int $now): bool {
-    $deadline=reservation_deadline($settings);$days=(int)($settings['payment_reminder_days']??0);
+function advance_reminder_due(array $settings,int $now,int $event=0): bool {
+    $deadline=reservation_deadline($settings);$days=workflow_reminder_days($settings,$event);
     return advance_policy($settings) && in_array($days,[1,2,3,7],true) && $deadline && $now<$deadline
         && $now>=$deadline-$days*86400 && !in_array($settings['lifecycle']??'planning',['completed','archived'],true);
 }
@@ -504,7 +499,7 @@ add_action(MAIL_HOOK,function(){
     global $wpdb;[$campaigns,$deliveries]=mail_tables();
     foreach (roster_events() as $event) {
         $id=(int)$event->ID;$settings=event_settings($id);
-        if (!advance_reminder_due($settings,time())) continue;
+        if (!advance_reminder_due($settings,time(),$id)) continue;
         $token=advance_reminder_token($id,$settings);
         if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",$token))) continue;
         $context=mail_context($id);
@@ -523,9 +518,9 @@ add_action(MAIL_HOOK,function(){
         $campaign=(int)$wpdb->insert_id;$complete=true;
         foreach ($rows as $row) {
             $entry=null;foreach ($entries as $candidate) if ((int)$candidate['id']===$row['entry_id']) {$entry=$candidate;break;}
-            $amount=$entry?expected_cash($entry,$settings):null;
-            $body="Hello ".$row['name'].",\n\nOur records do not show a completed payment for ".get_the_title($id)." (registration #".$row['entry_id'].").\n\n".($amount!==null?'Amount due: $'.number_format($amount/100,2,'.',',')."\n\n":'').wizard_policy_text($settings)."\n\nIf you have already paid, contact the event organizer so we can verify our records. Please do not pay twice. Thank you!";
-            if ($wpdb->insert($deliveries,['campaign_id'=>$campaign,'entry_id'=>$row['entry_id'],'recipient'=>$row['email'],'subject'=>$subject,'body'=>$body,'state'=>'pending','updated_at'=>$now])!==1) {$complete=false;break;}
+            if (!$entry) {$complete=false;break;}
+            [$personalSubject,$body]=workflow_payment_message('advance_unpaid',$entry,$settings,get_the_title($id),$id);
+            if (!mail_subject_valid($personalSubject)||strlen($body)>20000||$wpdb->insert($deliveries,['campaign_id'=>$campaign,'entry_id'=>$row['entry_id'],'recipient'=>$row['email'],'subject'=>$personalSubject,'body'=>$body,'state'=>'pending','updated_at'=>$now])!==1) {$complete=false;break;}
         }
         $wpdb->update($campaigns,['state'=>$complete?'queued':'cancelled'],['id'=>$campaign,'state'=>'building']);
         if (!$complete) $wpdb->update($deliveries,['state'=>'cancelled','body'=>'','updated_at'=>$now],['campaign_id'=>$campaign,'state'=>'pending']);
@@ -552,8 +547,8 @@ add_action(MAIL_HOOK,function () {
         $context=mail_context((int)$row['event_id']);
         if (!mail_still_eligible($row,$context,$entry)) $state='skipped';
         else {
-            if (in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)) [$row['subject'],$row['body']]=receipt_message($row['audience'],$entry,$context[0],get_the_title((int)$row['event_id']));
-            try { $state=!mail_subject_valid($row['subject'])?'failed':(wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed'); }
+            if (in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)) [$row['subject'],$row['body']]=workflow_payment_message($row['audience'],$entry,$context[0],get_the_title((int)$row['event_id']),(int)$row['event_id']);
+            try { $state=!mail_subject_valid($row['subject'])||strlen($row['body'])>20000?'failed':(wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed'); }
             catch (\Throwable $e) { $state='unknown'; }
         }
         $wpdb->update($deliveries,['state'=>$state,'body'=>'','updated_at'=>current_time('mysql',true)],['id'=>$row['id'],'state'=>'sending']);
@@ -577,28 +572,34 @@ function render_mail_history(int $event_id): void {
     global $wpdb;
     [$campaigns,$deliveries]=mail_tables();
     $page=isset($_GET['mail_page']) && is_scalar($_GET['mail_page'])?max(1,min(100000,absint($_GET['mail_page']))):1;
-    $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $campaigns WHERE event_id=%d ORDER BY id DESC LIMIT 20 OFFSET %d",$event_id,($page-1)*20),ARRAY_A);
+    $entry=isset($_GET['mail_entry'])&&is_scalar($_GET['mail_entry'])?absint($_GET['mail_entry']):0;
+    $url=mail_url($event_id,'history');
+    if ($entry) {
+        $url=add_query_arg('mail_entry',$entry,$url);
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT c.* FROM $campaigns c WHERE c.event_id=%d AND EXISTS (SELECT 1 FROM $deliveries d WHERE d.campaign_id=c.id AND d.entry_id=%d) ORDER BY c.id DESC LIMIT 20 OFFSET %d",$event_id,$entry,($page-1)*20),ARRAY_A);
+        printf('<p><strong>Registration #%d</strong> � <a href="%s">All email activity</a> � <a href="%s">Back to registrations</a></p>',$entry,esc_url(mail_url($event_id,'history')),esc_url(roster_url($event_id)));
+    } else $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $campaigns WHERE event_id=%d ORDER BY id DESC LIMIT 20 OFFSET %d",$event_id,($page-1)*20),ARRAY_A);
     echo '<h2>'.esc_html__('Email history','convivia').'</h2><p class="description">'.esc_html__('Accepted by mail system means WordPress accepted the message for delivery; it does not prove it reached the inbox. Failed or uncertain messages are not automatically resent.','convivia').'</p>';
     if (!is_array($rows)) { echo '<p>'.esc_html__('History unavailable.','convivia').'</p>'; return; }
     if (!$rows) echo '<p>'.esc_html__('No email campaigns yet.','convivia').'</p>';
     foreach ($rows as $row) {
-        $stats=$wpdb->get_results($wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d GROUP BY state",$row['id']),ARRAY_A);
+        $stats=$wpdb->get_results($entry?$wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d AND entry_id=%d GROUP BY state",$row['id'],$entry):$wpdb->prepare("SELECT state,COUNT(*) AS total FROM $deliveries WHERE campaign_id=%d GROUP BY state",$row['id']),ARRAY_A);
         $labels=[]; $pending=0;
         foreach ($stats??[] as $stat) { $labels[]=mail_state_label($stat['state']).': '.$stat['total']; if ($stat['state']==='pending') $pending=(int)$stat['total']; }
         printf('<div class="cv-mail-card"><h3>%s</h3><p class="description">%s � %s</p><p><strong>%s</strong></p>',esc_html($row['subject']),esc_html(mail_audience_label($row['audience'])),esc_html(mail_local_date($row['due_at'])),esc_html($labels?implode(' | ',$labels):'No recipient records'));
         if ($row['state']==='cancelled' || $row['state']==='building') echo '<p>'.esc_html(mail_state_label($row['state'])).'</p>';
-        if ($row['state']==='queued' && $pending) {
+        if (!$entry && $row['state']==='queued' && $pending) {
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_cancel"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'"><input type="hidden" name="campaign_id" value="'.esc_attr($row['id']).'">';
             wp_nonce_field('convivia_mail_cancel_'.$event_id.'_'.$row['id']);
             echo '<button class="button">'.esc_html__('Cancel pending email','convivia').'</button></form>';
         }
-        $logs=$wpdb->get_results($wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d ORDER BY id LIMIT 500",$row['id']),ARRAY_A);
-        echo '<details><summary>'.esc_html__('Recipient history','convivia').'</summary><ul>';
+        $logs=$wpdb->get_results($entry?$wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d AND entry_id=%d ORDER BY id LIMIT 500",$row['id'],$entry):$wpdb->prepare("SELECT recipient,entry_id,state,updated_at FROM $deliveries WHERE campaign_id=%d ORDER BY id LIMIT 500",$row['id']),ARRAY_A);
+        echo '<details'.($entry?' open':'').'><summary>'.esc_html__('Recipient history','convivia').'</summary><ul>';
         foreach ($logs??[] as $log) printf('<li>%s (Registration #%d): %s � %s</li>',esc_html($log['recipient']),$log['entry_id'],esc_html(mail_state_label($log['state'])),esc_html(mail_local_date($log['updated_at'])));
         echo '</ul></details></div>';
     }
     echo '<p>';
-    if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('mail_page',$page-1,mail_url($event_id))),esc_html__('Previous','convivia'));
-    if (count($rows)===20) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('mail_page',$page+1,mail_url($event_id))),esc_html__('Next','convivia'));
+    if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('mail_page',$page-1,$url)),esc_html__('Previous','convivia'));
+    if (count($rows)===20) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('mail_page',$page+1,$url)),esc_html__('Next','convivia'));
     echo '</p>';
 }

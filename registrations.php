@@ -364,7 +364,8 @@ function render_roster(int $event_id, array $settings, array $cash): void {
             cash_action_form($event_id,$id,0,'record',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),'check');
         }
         printf('<p><a class="button" href="%s">%s</a></p>',esc_url(party_url($event_id,$id)),esc_html__('Manage attendees','convivia'));
-        if (mail_address($entry,$mapping)!=='') printf('<p><a class="button" href="%s">%s</a></p>',esc_url(add_query_arg('entry_id',$id,mail_url($event_id))),esc_html__('Email','convivia'));
+        if (mail_address($entry,$mapping)!=='') printf('<p><a class="button" href="%s">%s</a></p>',esc_url(add_query_arg('entry_id',$id,mail_url($event_id))),esc_html__('Email contact','convivia'));
+        printf('<p><a href="%s">Email activity</a></p>',esc_url(add_query_arg('mail_entry',$id,mail_url($event_id,'history'))));
         if (reservation_unpaid_offline($entry,$settings,$record,$event_id) && reservation_deadline($settings) && reservation_deadline($settings)<=time()) {
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_release_reservation"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'"><input type="hidden" name="entry_id" value="'.esc_attr($id).'">';
             wp_nonce_field('convivia_release_'.$event_id.'_'.$id);

@@ -57,14 +57,19 @@ function wizard_policy_plan(array $settings,array $form): ?array {
     return ['form'=>$form,'settings'=>$settings];
 }
 
-function wizard_policy_controls(array $settings): void {
+function wizard_policy_controls(array $settings,int $event=0): void {
     echo '<p><label><input type="checkbox" name="advance_payment" value="1" '.checked(advance_policy($settings),true,false).'> Require full payment in advance</label></p>';
     printf('<p><label>Payment and registration deadline (%s)<br><input type="datetime-local" name="payment_deadline" value="%s"></label></p>',esc_html(wp_timezone_string()),esc_attr($settings['payment_deadline']??''));
     printf('<p><label>Cash/check payment instructions<br><textarea class="large-text" rows="2" name="payment_instructions" maxlength="1000">%s</textarea></label></p>',esc_textarea($settings['payment_instructions']??''));
-    echo '<p><label>Automatic unpaid offline reminder <select name="payment_reminder_days">';
-    foreach ([0=>'None',1=>'1 day before deadline',2=>'2 days before deadline',3=>'3 days before deadline',7=>'7 days before deadline'] as $days=>$label)
-        printf('<option value="%d"%s>%s</option>',$days,selected((int)($settings['payment_reminder_days']??0),$days,false),esc_html($label));
-    echo '</select></label></p><p class="description">For advance-payment events, registration closes at the deadline. Unpaid seats remain provisional until recorded as paid or explicitly released by an administrator.</p>';
+    if ($event) {
+        printf('<input type="hidden" name="payment_reminder_days" value="%d"><p>Manage automatic payment reminders in <a href="%s">the email workflow</a>.</p>',workflow_reminder_days($settings,$event),esc_url(workflow_mail_url($event,'advance_unpaid')));
+    } else {
+        echo '<p><label>Automatic unpaid offline reminder <select name="payment_reminder_days">';
+        foreach ([0=>'None',1=>'1 day before deadline',2=>'2 days before deadline',3=>'3 days before deadline',7=>'7 days before deadline'] as $days=>$label)
+            printf('<option value="%d"%s>%s</option>',$days,selected((int)($settings['payment_reminder_days']??0),$days,false),esc_html($label));
+        echo '</select></label></p>';
+    }
+    echo '<p class="description">For advance-payment events, registration closes at the deadline. Unpaid seats remain provisional until recorded as paid or explicitly released by an administrator.</p>';
 }
 
 function wizard_name_options(int $id): array {
@@ -653,7 +658,7 @@ function wizard_event_panel(int $id,array $settings): void {
         else echo '<p>Payment at the event is allowed.</p>';
         if (!$active && !in_array(lifecycle_status($settings),['completed','archived'],true)) {
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_payment_policy"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
-            wp_nonce_field('convivia_payment_policy_'.$id);wizard_policy_controls($settings);
+            wp_nonce_field('convivia_payment_policy_'.$id);wizard_policy_controls($settings,$id);
             echo '<button class="button">Save payment policy</button></form>';
         } else echo '<p>Close registration before editing the payment policy.</p>';
         echo '</div>';
