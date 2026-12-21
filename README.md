@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.11.0 adds a guided event workspace and closeout checklist.** The individual event-day attendance and character management tools are retained.
+**Version 0.11.1 improves generated registration forms:** combined first/last name fields, required individual attendee email addresses, clean form titles, and a distinct admission-ticket menu icon. The guided event workspace and closeout checklist remain available.
 
 ## Guided event workspace
 - Choose Convivia > Dashboard > Manage event. The checklist recommends the next action from actual event and registration state rather than marking tasks complete merely because a page was visited.
@@ -33,7 +33,7 @@ Character assignments bind to saved attendee revisions and slots; if an attendee
 ## Guided event setup
 1. Activate Gravity Forms, then choose **Convivia > Dashboard > Add event**.
 2. Enter the event, per-person USD fee (zero for free events), capacity target, party size (up to ten) and available payment methods.
-3. Convivia generates an inactive form with a purchaser contact, quantity-linked admission price, conditional individual attendee fields, dietary restrictions, couple codes and a payment selection. Each attendee is mapped automatically to the individual roster.
+3. Convivia generates an inactive form with a purchaser contact, quantity-linked admission price, conditional individual attendee fields, dietary restrictions, couple codes and a payment selection. Each attendee is mapped automatically to the individual roster. Individual emails are required for new forms. For an unused, inactive older generated form, choose Upgrade draft form in the event workspace before configuring feeds. Existing forms with entries, active forms and manually mapped forms are not automatically changed.
 4. Open the event's Registration form panel. Review the form using Gravity Forms and preview it. If Square is selected, install and connect the official Square add-on, add its card field and configure one active feed charging the form total. Both the card field and feed must be conditional on the online payment choice. The Convivia activation action checks the feed structure; it does not authenticate or verify the Square account.
 5. Test the form (including payment choices in a test environment) and activate it from the event panel once ready. Copy the generated shortcode to the event page (e.g., YOOtheme). Inactive forms are not open for registration. The event lifecycle remains a separate planning status.
 6. Manage individual attendees through the existing roster. Couple codes only pair two people within the same registration, and are optional. Manual editing remains available.

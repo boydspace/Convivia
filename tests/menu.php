@@ -1,14 +1,14 @@
 <?php
 define('ABSPATH',__DIR__);
-$actions=[]; $top=[]; $sub=[]; $admin=true;
+$actions=[]; $top=[]; $sub=[]; $icons=[]; $admin=true;
 function add_action($hook,$callback,$priority=10,$args=1){global $actions;$actions[$hook][$priority][]=$callback;}
 function add_filter(...$args){}
 function register_deactivation_hook(...$args){}
 function __($s,$domain=''){return $s;}
 function current_user_can($cap){global $admin;return $admin || $cap==='convivia_check_in';}
 function add_menu_page($title,$label,$cap,$slug,$callback,$icon='',$position=null){
-    global $top;
-    if(current_user_can($cap))$top[$slug]=$label;
+    global $top,$icons;
+    if(current_user_can($cap)){$top[$slug]=$label;$icons[$slug]=$icon;}
 }
 function add_submenu_page($parent,$title,$label,$cap,$slug,$callback='',$position=null){
     global $top,$sub;
@@ -24,6 +24,7 @@ add_action('admin_menu',function(){add_submenu_page('convivia','Events','Events'
 require __DIR__.'/../convivia.php';
 run_menu();
 check(isset($top['convivia']),'administrator parent exists');
+check($icons['convivia']==='dashicons-tickets-alt','event ticket icon distinguishes Convivia from Serviam');
 check($sub['convivia']===['convivia','edit.php?post_type=convivia_event','convivia-registrations','convivia-communications','convivia-event-day','convivia-characters'],'dashboard first, then events, registrations, communications, event day');
 $admin=false;run_menu();
 check(!isset($top['convivia']) && isset($top['convivia-event-day']) && empty($sub['convivia']),'volunteer gets event day only');

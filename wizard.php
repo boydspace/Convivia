@@ -4,6 +4,13 @@ defined('ABSPATH') || exit;
 
 const WIZARD_MAX_GUESTS = 10;
 
+function wizard_name_options(int $id): array {
+    $inputs=[];
+    foreach ([2=>'Prefix',3=>'First',4=>'Middle',6=>'Last',8=>'Suffix'] as $part=>$label)
+        $inputs[]=['id'=>$id.'.'.$part,'label'=>$label,'isHidden'=>!in_array($part,[3,6],true)];
+    return ['nameFormat'=>'advanced','isRequired'=>true,'inputs'=>$inputs];
+}
+
 /** Deterministic form and private roster mapping, without writing to WordPress. */
 function wizard_blueprint(string $title, string $fee, int $max, array $methods): array {
     $paid = money_cents($fee) > 0;
@@ -13,9 +20,10 @@ function wizard_blueprint(string $title, string $fee, int $max, array $methods):
         $fields[]=array_replace(['id'=>$id,'type'=>$type,'label'=>$label,'isRequired'=>false],$options);
         return (string)$id;
     };
+    $name=$add('name','Registration contact name',wizard_name_options($next));
     $mapping=[
-        'first_name'=>$add('text','Registration contact: first name',['isRequired'=>true,'maxLength'=>100]),
-        'last_name'=>$add('text','Registration contact: last name',['isRequired'=>true,'maxLength'=>100]),
+        'first_name'=>$name.'.3',
+        'last_name'=>$name.'.6',
         'email'=>$add('email','Registration contact: email',['isRequired'=>true]),
         'phone'=>$add('phone','Phone',['phoneFormat'=>'international']),
     ];
@@ -33,10 +41,11 @@ function wizard_blueprint(string $title, string $fee, int $max, array $methods):
         for ($q=$i;$q<=$max;$q++) $rules[]=['fieldId'=>(int)$mapping['quantity'],'operator'=>'is','value'=>(string)$q];
         $logic=['actionType'=>'show','logicType'=>'any','rules'=>$rules];
         $add('section','Attendee '.$i,['conditionalLogic'=>$logic]);
+        $name=$add('name','Name',wizard_name_options($next)+['conditionalLogic'=>$logic]);
         $slots[]=[
-            'first'=>$add('text','First name',['isRequired'=>true,'maxLength'=>100,'conditionalLogic'=>$logic]),
-            'last'=>$add('text','Last name',['isRequired'=>true,'maxLength'=>100,'conditionalLogic'=>$logic]),
-            'email'=>$add('email','Attendee email',['conditionalLogic'=>$logic,'description'=>'For individual event information; optional if not available.']),
+            'first'=>$name.'.3',
+            'last'=>$name.'.6',
+            'email'=>$add('email','Attendee email',['isRequired'=>true,'conditionalLogic'=>$logic,'description'=>'For individual event information, including character assignments if applicable.']),
             'dietary'=>$add('textarea','Dietary restrictions',['maxLength'=>1000,'conditionalLogic'=>$logic]),
             'couple'=>$add('text','Couple code',['maxLength'=>20,'conditionalLogic'=>$logic,'description'=>'Optional. If registering as a couple, enter the same short code for exactly two attendees (for example A). Leave blank otherwise.']),
         ];
@@ -99,7 +108,7 @@ function render_event_setup(): void {
     echo '</div><p class="description">Dates use '.esc_html(wp_timezone_string()).'. Capacity is a planning target, not a hard admission limit.</p><h2>Payment options</h2><p>For paid events, allow the following methods. Free events have no payment fields.</p><fieldset>';
     foreach (['cash'=>'Cash at the event','check'=>'Check','online'=>'Online payment through Square (requires separate feed setup)'] as $key=>$label)
         printf('<label class="cv-wizard-check"><input type="checkbox" name="%s" value="1" %s> %s</label>',esc_attr($key),$key==='online'?'':'checked',esc_html($label));
-    echo '</fieldset><h2>Event type</h2><p><label><input type="checkbox" name="character_event" value="1"> This event uses assigned characters (e.g. a murder mystery dinner)</label></p><h2>Attendee information</h2><p>The form collects individual names, optional emails, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
+    echo '</fieldset><h2>Event type</h2><p><label><input type="checkbox" name="character_event" value="1"> This event uses assigned characters (e.g. a murder mystery dinner)</label></p><h2>Attendee information</h2><p>The form collects individual names, required email addresses, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
 }
 
 add_action('admin_post_convivia_create_event',function(){
@@ -110,7 +119,7 @@ add_action('admin_post_convivia_create_event',function(){
     if ($errors) wp_die(esc_html('Please review these event settings: '.implode(', ',$errors)), '', ['back_link'=>true]);
     if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') wp_die('Paid Convivia forms require Gravity Forms to use USD.','',['back_link'=>true]);
     $plan=wizard_blueprint($title,$settings['fee'],$max,$methods);
-    $form=$plan['form']; $form['title'].=' ('.wp_generate_password(6,false,false).')';
+    $form=$plan['form'];
     $form['fields']=array_map(static fn($field)=>\GF_Fields::create($field),$form['fields']);
     $fid=\GFAPI::add_form($form);
     if (is_wp_error($fid) || !(int)$fid) wp_die('Gravity Forms could not create the registration form.');
@@ -124,7 +133,7 @@ add_action('admin_post_convivia_create_event',function(){
     $id=wp_insert_post(wp_slash(['post_type'=>EVENT_TYPE,'post_status'=>'draft','post_title'=>$title,'post_author'=>get_current_user_id()]),true);
     if (is_wp_error($id) || !$id) {\GFAPI::delete_form($fid);wp_die('Unable to create the event.');}
     $settings['form_id']=$fid; $settings['mapping']=$plan['mapping']; $settings['attendee_slots']=$plan['slots'];
-    $settings['generated_methods']=$plan['methods']; $settings['generated_form']=true;
+    $settings['generated_methods']=$plan['methods']; $settings['generated_form']=true; $settings['generated_require_email']=true;
     if (!update_post_meta($id,EVENT_META,wp_slash($settings)) || !add_post_meta($id,'_convivia_generated_form',$fid,true)) {
         \GFAPI::delete_form($fid); wp_delete_post($id,true); wp_die('Unable to save the form connection.');
     }
@@ -166,6 +175,8 @@ function wizard_submission_error(array $settings,array $entry): string {
     $party=party_source($entry,$settings);
     if ($party['state']!=='imported') return 'Review the details for each attendee.';
     foreach ($party['rows'] as $row) if ($row['first']==='' || $row['last']==='') return 'Enter a first and last name for each attendee.';
+    if (!empty($settings['generated_require_email'])) foreach ($party['rows'] as $row)
+        if ($row['email']==='' || !is_email($row['email'])) return 'Enter a valid email address for each attendee.';
     $valid=validate_party($party['rows'],$qty);
     if (!$valid || $valid['invalid_pairs']) return 'Couple codes must match exactly two attendees in this registration.';
     $methods=$settings['generated_methods']??[];
@@ -181,7 +192,7 @@ add_filter('gform_validation',function($result){
     $ids=array_values($settings['mapping']);
     foreach ($settings['attendee_slots'] as $slot) $ids=array_merge($ids,array_values($slot));
     foreach ($ids as $id) {
-        $raw=rgpost('input_'.$id); $entry[$id]=is_scalar($raw)?(string)$raw:'';
+        $raw=rgpost('input_'.str_replace('.','_',(string)$id)); $entry[$id]=is_scalar($raw)?(string)$raw:'';
     }
     $error=count($events)!==1 || !roster_event((int)$events[0]) || (int)$settings['form_id']!==$fid || !wizard_payment_ready($settings,$form)
         ? 'Registration payment setup requires review. Please contact the event organizer.' : wizard_submission_error($settings,$entry);
@@ -195,6 +206,91 @@ add_filter('gform_validation',function($result){
     return $result;
 },1);
 
+/** Upgrade only the original, unused generated draft; keep unrelated field IDs. */
+function wizard_upgrade_plan(array $settings,array $form,string $title): ?array {
+    if (empty($settings['generated_form']) || !empty($settings['generated_require_email'])
+        || !array_key_exists('is_active',$form) || !empty($form['is_active']) || !empty($form['is_trash'])
+        || empty($settings['attendee_slots'])) return null;
+    $fields=[]; $replace=[]; $remove=[];
+    foreach ($form['fields']??[] as $field) {
+        if (!is_object($field) || empty($field->id) || isset($fields[$field->id])) return null;
+        $fields[$field->id]=$field;
+    }
+    $combine=static function(array &$map,string $first,string $last,string $label) use ($fields,&$replace,&$remove): bool {
+        $a=$map[$first]??''; $b=$map[$last]??'';
+        if (($fields[$a]->type??'')!=='text' || ($fields[$b]->type??'')!=='text' || $a===$b
+            || isset($replace[$a]) || isset($remove[$b]) || isset($replace[$b]) || isset($remove[$a]) || ($fields[$a]->conditionalLogic??null)!==($fields[$b]->conditionalLogic??null)) return false;
+        $replace[$a]=['id'=>(int)$a,'type'=>'name','label'=>$label,'conditionalLogic'=>$fields[$a]->conditionalLogic??null]+wizard_name_options((int)$a);
+        $remove[$b]=true;
+        $map[$first]=$a.'.3'; $map[$last]=$a.'.6';
+        return true;
+    };
+    if (!$combine($settings['mapping'],'first_name','last_name','Registration contact name')) return null;
+    foreach ($settings['attendee_slots'] as &$slot) {
+        if (!$combine($slot,'first','last','Name')) return null;
+        $email=$slot['email']??'';
+        if (($fields[$email]->type??'')!=='email') return null;
+        $replace[$email]=clone $fields[$email];
+        $replace[$email]->isRequired=true;
+        $replace[$email]->description='For individual event information, including character assignments if applicable.';
+    }
+    unset($slot);
+    // Reject conditional rules referring to either original name field.
+    $changedNames=$remove;
+    foreach ($replace as $key=>$field) if (is_array($field)) $changedNames[$key]=true;
+    foreach ($fields as $field) foreach ($field->conditionalLogic['rules']??[] as $rule)
+        if (isset($changedNames[$rule['fieldId']??''])) return null;
+    // Custom notifications/confirmations can contain references to the old fields.
+    $messages=json_encode([$form['notifications']??[], $form['confirmations']??[]]);
+    foreach ($changedNames as $key=>$unused)
+        if (preg_match('/[:"]'.preg_quote((string)$key,'/').'(?:[.}]|")/',(string)$messages)) return null;
+    $form['fields']=[];
+    foreach ($fields as $key=>$field) if (!isset($remove[$key])) $form['fields'][]=$replace[$key]??$field;
+    $form['title']=$title.' - Registration';
+    $settings['generated_require_email']=true;
+    unset($settings['lifecycle']);
+    return ['form'=>$form,'settings'=>$settings];
+}
+
+add_action('admin_post_convivia_upgrade_draft',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $id=absint(door_post('event_id')); check_admin_referer('convivia_upgrade_draft_'.$id);
+    if (!roster_event($id) || !wizard_support() || door_post('confirmed')!=='1') wp_die('Confirm the draft upgrade first.');
+    $settings=event_settings($id); $fid=(int)$settings['form_id'];
+    if (!$fid || (int)get_post_meta($id,'_convivia_generated_form',true)!==$fid || shared_form($id,$fid)
+        || !method_exists('\\GFAPI','update_form') || !method_exists('\\GFAPI','get_feeds') || !method_exists('\\GFAPI','count_entries')) wp_die('This draft cannot be upgraded safely.');
+    $old=\GFAPI::get_form($fid);
+    $plan=is_array($old)?wizard_upgrade_plan($settings,$old,get_the_title($id)):null;
+    if (!$plan) wp_die('This form is active, already upgraded, or its fields have been customized. No changes made.');
+    foreach (['active','spam','trash'] as $status) {
+        $count=\GFAPI::count_entries($fid,['status'=>$status]);
+        if ($count!==0 && $count!=='0') wp_die('The form must have no entries, including spam and trash. No changes made.');
+    }
+    foreach ([true,false] as $active) {
+        $feeds=\GFAPI::get_feeds(null,$fid,null,$active);
+        if (!is_array($feeds) || $feeds) wp_die('Remove or review existing feeds before upgrading this draft. No changes made.');
+    }
+    $new=$plan['form'];
+    $new['fields']=array_map(static fn($field)=>is_array($field)?\GF_Fields::create($field):$field,$new['fields']);
+    $result=\GFAPI::update_form($new);
+    $saved=\GFAPI::get_form($fid);
+    $ok=!is_wp_error($result) && $result && is_array($saved) && empty($saved['is_active'])
+        && ($saved['title']??'')===$new['title'] && roster_mapping_valid($plan['settings'],$saved);
+    if ($ok) {
+        $choices=gf_field_choices($saved); $required=[];
+        foreach ($saved['fields'] as $field) if (($field->type??'')==='email' && !empty($field->isRequired)) $required[$field->id]=true;
+        foreach ($plan['settings']['attendee_slots'] as $slot) {
+            foreach ($slot as $field) if (!isset($choices[$field])) $ok=false;
+            if (!isset($required[$slot['email']])) $ok=false;
+        }
+    }
+    if (!$ok || !update_post_meta($id,EVENT_META,wp_slash($plan['settings']))) {
+        $rollback=\GFAPI::update_form($old);
+        wp_die(is_wp_error($rollback)||!$rollback?'Upgrade and rollback failed. Keep the form inactive and review its settings.':'Upgrade was not completed. The previous draft was restored.');
+    }
+    wp_safe_redirect(dashboard_url($id)); exit;
+});
+
 function wizard_event_panel(int $id,array $settings): void {
     if (empty($settings['generated_form'])) return;
     $fid=(int)$settings['form_id']; $form=wizard_support()?\GFAPI::get_form($fid):null;
@@ -202,6 +298,11 @@ function wizard_event_panel(int $id,array $settings): void {
     if (!is_array($form) || !empty($form['is_trash'])) {echo '<p>Generated form unavailable. Restore it in Gravity Forms.</p></section>';return;}
     $active=!empty($form['is_active']); $online=in_array('online',$settings['generated_methods'],true);
     printf('<p><strong>%s</strong></p><p><a class="button" href="%s">Edit form / preview</a></p>',$active?'Active':'Inactive draft',esc_url(admin_url('admin.php?page=gf_edit_forms&id='.$fid)));
+    if (!$active && empty($settings['generated_require_email'])) {
+        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_upgrade_draft"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+        wp_nonce_field('convivia_upgrade_draft_'.$id);
+        echo '<p>Upgrade an unused draft to combined first/last name fields, required attendee emails and a clean form title. The form ID and payment field IDs stay the same. Only forms without entries or feeds can be upgraded.</p><p><label><input type="checkbox" name="confirmed" value="1" required> I have reviewed any custom fields and notifications.</label></p><button class="button">Upgrade draft form</button></form>';
+    }
     if ($online) {
         echo '<p>Square setup: add the Square card field, display it only when Payment method is Credit or debit card (Square), then create one active Square feed charging the form total only for that same choice. Connect the parish Square account and test card, cash and check submissions before opening.</p>';
         printf('<p><a class="button" href="%s">Square feed settings</a> %s</p>',esc_url(admin_url('admin.php?page=gf_edit_forms&view=settings&subview=gravityformssquare&id='.$fid)),wizard_payment_ready($settings,$form)?'Feed structure matches. Test before opening.':'Square setup is not ready.');

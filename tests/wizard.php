@@ -28,14 +28,23 @@ check(!$plan['form']['is_active'] && count($slots)===4,'inactive draft and four 
 $qty=$fields[$map['quantity']];
 check($qty['type']==='quantity' && $fields[$qty['productField']]['basePrice']==='10.00' && count($qty['choices'])===4,'quantity is linked to the fixed-price product');
 check(count(array_unique(array_column($plan['form']['fields'],'id')))===count($fields),'field IDs unique');
-check($fields[$slots[3]['first']]['conditionalLogic']['rules']===[['fieldId'=>(int)$map['quantity'],'operator'=>'is','value'=>'4']],'fourth attendee visible only for four guests');
+$nameId=explode('.',$map['first_name'])[0];
+check($map['last_name']===$nameId.'.6' && $map['first_name']===$nameId.'.3' && $fields[$nameId]['type']==='name','contact uses combined Name field');
+check(array_column(array_filter($fields[$nameId]['inputs'],fn($i)=>!$i['isHidden']),'id')===[$nameId.'.3',$nameId.'.6'],'only first and last are visible');
+check($plan['form']['title']==='Masquerade - Registration','clean title');
+check($fields[explode('.',$slots[3]['first'])[0]]['conditionalLogic']['rules']===[['fieldId'=>(int)$map['quantity'],'operator'=>'is','value'=>'4']],'fourth attendee visible only for four guests');
+foreach ($slots as $slot) check($fields[$slot['email']]['isRequired']===true,'every attendee email required');
 $free=wizard_blueprint('Free dinner','0',2,['online']);
 check(!$free['methods'] && !isset($free['mapping']['payment_method']),'free form has no payment fields');
-$settings=array_replace(event_defaults(),['fee'=>'10.00','mapping'=>$map,'attendee_slots'=>$slots,'generated_form'=>true,'generated_methods'=>$plan['methods'],'form_id'=>1]);
+$settings=array_replace(event_defaults(),['fee'=>'10.00','mapping'=>$map,'attendee_slots'=>$slots,'generated_form'=>true,'generated_require_email'=>true,'generated_methods'=>$plan['methods'],'form_id'=>1]);
 $entry=[$map['quantity']=>'2',$map['payment_method']=>'cash'];
-foreach ([0,1] as $i){$entry[$slots[$i]['first']]='First';$entry[$slots[$i]['last']]='Last';$entry[$slots[$i]['couple']]='A';}
+foreach ([0,1] as $i){$entry[$slots[$i]['first']]='First';$entry[$slots[$i]['last']]='Last';$entry[$slots[$i]['couple']]='A';$entry[$slots[$i]['email']]="guest$i@example.org";}
 $entry[$slots[2]['first']]='Hidden guest';
 check(wizard_submission_error($settings,$entry)==='' && count(party_source($entry,$settings)['rows'])===2,'only selected attendee slots imported');
+$entry[$slots[1]['email']]='';
+check(wizard_submission_error($settings,$entry)!=='','missing attendee email blocked');
+check(wizard_submission_error(array_replace($settings,['generated_require_email'=>false]),$entry)==='','legacy form remains compatible');
+$entry[$slots[1]['email']]='guest1@example.org';
 $entry[$slots[1]['couple']]='B';
 check(wizard_submission_error($settings,$entry)!=='','unmatched couple blocked');
 $entry[$slots[1]['couple']]='A';$entry[$slots[1]['first']]='';
@@ -55,4 +64,31 @@ check(wizard_square_ready([$feed],$form,$map['payment_method']),'specific condit
 check(!wizard_square_ready([],$form,$map['payment_method']) && !wizard_square_ready([$feed,$feed],$form,$map['payment_method']),'missing or duplicate Square feeds blocked');
 $feed['meta']['feed_condition_conditional_logic']=false;
 check(!wizard_square_ready([$feed],$form,$map['payment_method']),'unconditional Square feed blocked');
+// Simulate the older generated layout with separate text fields and optional emails.
+$legacy=$settings; $legacy['generated_require_email']=false;
+$old=$plan['form']; $old['id']=1; $old['title'].=' (utjo7R)';
+$oldFields=[]; $lastIDs=[];
+foreach ($old['fields'] as $field) {
+    if ($field['type']==='name') {
+        $base=$field['id']; $lastIDs[$base]=(string)($base+100);
+        $field['type']='text'; unset($field['inputs'],$field['nameFormat']);
+        $oldFields[]=(object)$field;
+        $field['id']=$base+100; $oldFields[]=(object)$field;
+    } else {
+        if (in_array($field['id'],array_column($slots,'email'))) $field['isRequired']=false;
+        $oldFields[]=(object)$field;
+    }
+}
+$old['fields']=$oldFields;
+$legacy['mapping']['first_name']=$nameId; $legacy['mapping']['last_name']=$lastIDs[$nameId];
+foreach ($legacy['attendee_slots'] as &$slot) {
+    $base=explode('.',$slot['first'])[0]; $slot['first']=$base; $slot['last']=$lastIDs[$base];
+}
+unset($slot);
+$upgrade=Convivia\wizard_upgrade_plan($legacy,$old,'Masquerade');
+check($upgrade && $upgrade['form']['id']===1 && $upgrade['form']['title']==='Masquerade - Registration','draft upgrade keeps ID and cleans title');
+check($upgrade['settings']['mapping']===$map && $upgrade['settings']['attendee_slots']===$slots && $upgrade['settings']['generated_require_email'],'upgraded mappings match new names and email policy');
+$upgradedFields=array_column(array_map(fn($f)=>(array)$f,$upgrade['form']['fields']),null,'id');
+check($upgradedFields[$slots[0]['email']]['isRequired'] && $upgradedFields[$map['quantity']]===$fields[$map['quantity']],'upgrade requires email and keeps quantity configuration');
+check(Convivia\wizard_upgrade_plan($legacy,array_replace($old,['is_active'=>true]),'Masquerade')===null,'active forms cannot be upgraded');
 echo "Wizard configuration and validation tests passed.\n";
