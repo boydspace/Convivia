@@ -354,20 +354,45 @@ function wizard_payment_errors(array $settings,array $form): array {
 
 /** Protect generated forms from altered quantities or invalid couple pairings before payment. */
 function wizard_submission_error(array $settings,array $entry): string {
-    if (advance_policy($settings) && (!reservation_deadline($settings) || reservation_deadline($settings)<=time())) return 'The advance payment and registration deadline has passed.';
+    $errors=wizard_submission_errors($settings,$entry);
+    return $errors?reset($errors):'';
+}
+function wizard_submission_errors(array $settings,array $entry): array {
+    $quantityField=$settings['mapping']['quantity']??'';
+    if (advance_policy($settings) && (!reservation_deadline($settings) || reservation_deadline($settings)<=time())) return [$quantityField=>'The advance payment and registration deadline has passed.'];
     $qty=guest_quantity($entry,$settings['mapping']);
     $slots=$settings['attendee_slots']??[];
-    if (!$qty || $qty>count($slots)) return 'Select a valid number of attendees.';
+    if (!$qty || $qty>count($slots) || $qty>PARTY_LIMIT) return [$quantityField=>'Select a valid number of attendees.'];
+    $errors=[];$couples=[];
+    foreach (array_slice($slots,0,$qty) as $i=>$slot) {
+        $person=[];$label='Attendee '.($i+1).': ';
+        foreach (party_fields() as $key=>$name) {
+            $field=$slot[$key]??$quantityField;$value=mapped_value($entry,$slot,$key);
+            $limit=$key==='dietary'?1000:($key==='email'?254:100);
+            if (strlen($value)>$limit) {$errors[$field]=$label.$name.' is too long.';continue;}
+            $person[$key]=$key==='dietary'?sanitize_textarea_field($value):sanitize_text_field($value);
+        }
+        foreach (['first'=>'first','last'=>'last'] as $key=>$name)
+            if (($person[$key]??'')==='' && !isset($errors[$slot[$key]])) $errors[$slot[$key]]=$label.'enter a '.$name.' name.';
+        $email=$person['email']??'';
+        if (($email==='' && !empty($settings['generated_require_email'])) || ($email!=='' && (!is_email($email) || preg_match('/[\r\n,;]/',$email))))
+            $errors[$slot['email']]=$label.'enter a valid email address.';
+        $couple=$person['couple']??'';
+        if ($couple!=='') {
+            if (!preg_match('/^[A-Za-z0-9_-]{1,20}$/D',$couple)) $errors[$slot['couple']]=$label.'use a short couple code containing only letters, numbers, hyphens or underscores, or leave it blank.';
+            else $couples[strtolower($couple)][]=['field'=>$slot['couple'],'label'=>$label];
+        }
+    }
+    foreach ($couples as $pair) if (count($pair)!==2) foreach ($pair as $attendee)
+        $errors[$attendee['field']]=$attendee['label'].'a couple code must match exactly two attendees. Enter the same code for your partner, or leave the field blank.';
+    if ($errors) return $errors;
     $party=party_source($entry,$settings);
-    if ($party['state']!=='imported') return 'Review the details for each attendee.';
-    foreach ($party['rows'] as $row) if ($row['first']==='' || $row['last']==='') return 'Enter a first and last name for each attendee.';
-    if (!empty($settings['generated_require_email'])) foreach ($party['rows'] as $row)
-        if ($row['email']==='' || !is_email($row['email'])) return 'Enter a valid email address for each attendee.';
+    if ($party['state']!=='imported') return [$quantityField=>'Attendee details could not be verified. Review the visible attendee sections or contact the organizer.'];
     $valid=validate_party($party['rows'],$qty);
-    if (!$valid || $valid['invalid_pairs']) return 'Couple codes must match exactly two attendees in this registration.';
+    if (!$valid || $valid['invalid_pairs']) return [$quantityField=>'Couple codes must match exactly two attendees in this registration.'];
     $methods=$settings['generated_methods']??[];
-    if ($methods && !in_array(mapped_value($entry,$settings['mapping'],'payment_method'),$methods,true)) return 'Select an available payment method.';
-    return '';
+    if ($methods && !in_array(mapped_value($entry,$settings['mapping'],'payment_method'),$methods,true)) return [$settings['mapping']['payment_method']??$quantityField=>'Select an available payment method.'];
+    return [];
 }
 add_filter('gform_validation',function($result){
     $form=$result['form']??[]; $fid=(int)($form['id']??0);
@@ -380,12 +405,14 @@ add_filter('gform_validation',function($result){
     foreach ($ids as $id) {
         $raw=rgpost('input_'.str_replace('.','_',(string)$id)); $entry[$id]=is_scalar($raw)?(string)$raw:'';
     }
-    $error=count($events)!==1 || !roster_event((int)$events[0]) || (int)$settings['form_id']!==$fid || !wizard_payment_ready($settings,$form)
-        ? 'Registration payment setup requires review. Please contact the event organizer.' : wizard_submission_error($settings,$entry);
-    if ($error!=='') {
+    $errors=count($events)!==1 || !roster_event((int)$events[0]) || (int)$settings['form_id']!==$fid || !wizard_payment_ready($settings,$form)
+        ? [$settings['mapping']['quantity']??''=>'Registration payment setup requires review. Please contact the event organizer.'] : wizard_submission_errors($settings,$entry);
+    if ($errors) {
         $result['is_valid']=false;
-        foreach ($form['fields'] as $field) if ((string)$field->id===($settings['mapping']['quantity']??'')) {
-            $field->failed_validation=true; $field->validation_message=$error; break;
+        $byField=[];
+        foreach ($errors as $id=>$message) $byField[explode('.',(string)$id)[0]][]=$message;
+        foreach ($form['fields'] as $field) if (isset($byField[$field->id])) {
+            $field->failed_validation=true; $field->validation_message=implode(' ',array_unique($byField[$field->id]));
         }
         $result['form']=$form;
     }
