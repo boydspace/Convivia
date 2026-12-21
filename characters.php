@@ -179,7 +179,8 @@ function character_screen(int $event): void {
     $roles=$state['roles'];$people=character_roster($event);
     $notice=is_string($_GET['character_notice']??null)?$_GET['character_notice']:'';
     $messages=['saved'=>'Character saved.','deleted'=>'Character removed.','accepted'=>'The mail system accepted the message. Delivery is not guaranteed.','failed'=>'Mail failed. Review the configuration before retrying.','unknown'=>'The result is uncertain. Review mail logs before unlocking.','unlocked'=>'Character unlocked for review. This does not recall a previously sent email.','error'=>'No change was made. Review the latest roster, character details and delivery state.'];
-    if (isset($messages[$notice])) printf('<div class="notice notice-%s inline"><p>%s</p></div>',in_array($notice,['error','unknown','failed'],true)?'warning':'success',esc_html($messages[$notice]));
+    if (isset($messages[$notice]) && in_array($notice,['error','unknown','failed'],true)) admin_error_dialog(__($messages[$notice],'convivia'));
+    else if (isset($messages[$notice])) printf('<div class="notice notice-%s inline"><p>%s</p></div>',in_array($notice,['error','unknown','failed'],true)?'warning':'success',esc_html($messages[$notice]));
     if ($people===null) echo '<div class="notice notice-warning inline"><p>Attendees are unavailable. You can still create characters, but assignments and emails require a connected registration form.</p></div>';
     elseif (!$people) printf('<div class="notice notice-info inline"><p>No saved attendee names yet. <a href="%s">Review and save individual attendees</a> before assigning characters.</p></div>',esc_url(party_url($event)));
     $id=is_string($_GET['role']??null)?sanitize_text_field(wp_unslash($_GET['role'])):'';

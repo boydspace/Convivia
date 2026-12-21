@@ -91,4 +91,29 @@ check($upgrade['settings']['mapping']===$map && $upgrade['settings']['attendee_s
 $upgradedFields=array_column(array_map(fn($f)=>(array)$f,$upgrade['form']['fields']),null,'id');
 check($upgradedFields[$slots[0]['email']]['isRequired'] && $upgradedFields[$map['quantity']]===$fields[$map['quantity']],'upgrade requires email and keeps quantity configuration');
 check(Convivia\wizard_upgrade_plan($legacy,array_replace($old,['is_active'=>true]),'Masquerade')===null,'active forms cannot be upgraded');
+// A documented all-status feed request and a read-only verification when the API errors.
+define('ARRAY_A','ARRAY_A');
+class GFAPI {
+    public static $feeds=[];
+    public static function get_feeds($ids,$form,$addon,$active) {
+        check($ids===null && $form===16 && $addon===null && $active===null,'checks both statuses for the current form');
+        return self::$feeds;
+    }
+}
+class DraftFeedDB {
+    public $prefix='wp_',$last_error='',$rows=[],$fail=false,$suppressed=false,$query='';
+    public function suppress_errors($value) {$old=$this->suppressed;$this->suppressed=$value;return $old;}
+    public function prepare($sql,$id) {return sprintf($sql,$id);}
+    public function get_results($sql,$mode) {$this->query=$sql;$this->last_error=$this->fail?'database error':'';return $this->rows;}
+}
+$wpdb=new DraftFeedDB();
+check(Convivia\wizard_draft_feeds(16)===[],'empty API result permits upgrade');
+GFAPI::$feeds=[['id'=>4,'addon_slug'=>'gravityformssquare']];
+check(strpos(Convivia\wizard_draft_feed_error(Convivia\wizard_draft_feeds(16)),'gravityformssquare')!==false,'real feed blocks upgrade and identifies add-on');
+GFAPI::$feeds=new stdClass();
+check(Convivia\wizard_draft_feeds(16)===[] && strpos($wpdb->query,'WHERE form_id=16')!==false && !$wpdb->suppressed,'ambiguous API result verified against exact form without leaving error suppression enabled');
+$wpdb->rows=[['id'=>1,'addon_slug'=>'example-addon']];
+check(Convivia\wizard_draft_feed_error(Convivia\wizard_draft_feeds(16))!=='' ,'saved feed found in fallback blocks upgrade');
+$wpdb->fail=true;$wpdb->rows=[];
+check(Convivia\wizard_draft_feeds(16)===null && Convivia\wizard_draft_feed_error(null)!=='','database failure blocks upgrade instead of assuming no feeds');
 echo "Wizard configuration and validation tests passed.\n";

@@ -221,7 +221,7 @@ function workspace_admin(string $action): int {
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
     $id=absint(door_post('event_id'));
     check_admin_referer('convivia_workspace_'.$action.'_'.$id);
-    if (!roster_event($id)) wp_die('Event unavailable.');
+    if (!roster_event($id)) admin_action_error('Event unavailable.',$id);
     return $id;
 }
 add_action('admin_post_convivia_workspace_character_mode',function(){
@@ -232,15 +232,15 @@ add_action('admin_post_convivia_workspace_character_mode',function(){
 });
 add_action('admin_post_convivia_workspace_review_form',function(){
     $id=workspace_admin('review_form');$settings=event_settings($id);$facts=workspace_form($id,$settings);
-    if (!empty($settings['generated_form']) || !$facts['manual_hash'] || !hash_equals($facts['manual_hash'],door_post('review_hash')) || door_post('reviewed')!=='1') wp_die('Form changed or was not reviewed. Refresh the event workspace.');
+    if (!empty($settings['generated_form']) || !$facts['manual_hash'] || !hash_equals($facts['manual_hash'],door_post('review_hash')) || door_post('reviewed')!=='1') admin_action_error('Form changed or was not reviewed. Refresh the event workspace.',$id);
     update_post_meta($id,'_convivia_form_review',$facts['manual_hash']);
     wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
 });
 add_action('admin_post_convivia_workspace_complete',function(){
     $id=workspace_admin('complete');$settings=event_settings($id);
     $facts=workspace_snapshot($id,$settings,dashboard_metrics($id,$settings),dashboard_mail($id));
-    if (door_post('reviewed')!=='1' || !workspace_can_close($settings,$facts,wp_date('Y-m-d\TH:i'))) wp_die('The event is not ready to close. Refresh the workspace and review its status.');
+    if (door_post('reviewed')!=='1' || !workspace_can_close($settings,$facts,wp_date('Y-m-d\TH:i'))) admin_action_error('The event is not ready to close. Refresh the workspace and review its status.',$id);
     $ok=update_post_meta($id,'_convivia_lifecycle','completed');
-    if (!$ok && get_post_meta($id,'_convivia_lifecycle',true)!=='completed') wp_die('Event status was not saved.');
+    if (!$ok && get_post_meta($id,'_convivia_lifecycle',true)!=='completed') admin_action_error('Event status was not saved.',$id);
     wp_safe_redirect(dashboard_url($id).'#cv-closeout');exit;
 });

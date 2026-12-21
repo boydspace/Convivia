@@ -30,6 +30,35 @@ function dashboard_url(int $id=0): string {
     return add_query_arg(['page'=>'convivia','event_id'=>$id],admin_url('admin.php'));
 }
 
+/** Return an authenticated administrator to their workspace with a one-time error dialog. */
+function admin_action_error(string $message,int $id=0,bool $setup=false,string $section=''): void {
+    $token=wp_generate_password(20,false,false);
+    $key='cv_error_'.get_current_user_id().'_'.$token;
+    if (!set_transient($key,$message,5*MINUTE_IN_SECONDS)) wp_die(esc_html($message),'',['back_link'=>true]);
+    $url=dashboard_url($id && roster_event($id)?$id:0);
+    if ($setup) $url=add_query_arg('setup','1',$url);
+    $url=add_query_arg('cv_error',$token,$url);
+    if ($section!=='') $url.='#'.$section;
+    wp_safe_redirect($url,303); exit;
+}
+
+/** Native modal with an inline notice fallback if scripts are unavailable. */
+function admin_error_dialog(string $message): void {
+    $id=wp_unique_id('cv-error-');
+    printf('<div id="%1$s-fallback" class="notice notice-error inline cv-error-fallback"><p>%2$s</p></div><dialog id="%1$s" class="cv-error-dialog" aria-labelledby="%1$s-title" aria-describedby="%1$s-message"><h2 id="%1$s-title">Convivia</h2><p id="%1$s-message">%2$s</p><form method="dialog"><button class="button button-primary" autofocus>OK</button></form></dialog>',esc_attr($id),esc_html($message));
+    printf('<script>(function(){var d=document.getElementById(%1$s),n=document.getElementById(%1$s+"-fallback");if(d&&typeof d.showModal==="function"){try{d.showModal();n.hidden=true;}catch(e){}}})();</script>',wp_json_encode($id));
+}
+add_action('admin_notices',function(){
+    if (!current_user_can('manage_options') || ($_GET['page']??'')!=='convivia') return;
+    $token=$_GET['cv_error']??'';
+    if (!is_string($token) || !preg_match('/^[a-zA-Z0-9]{20}$/D',$token)) return;
+    $key='cv_error_'.get_current_user_id().'_'.$token;
+    $message=get_transient($key);
+    if (!is_string($message) || $message==='') return;
+    delete_transient($key);
+    admin_error_dialog($message);
+});
+
 function dashboard_event_date(string $value): string {
     if (!event_datetime($value)) return __('Date not set','convivia');
     $date=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$value,wp_timezone());
@@ -286,7 +315,7 @@ function dashboard(): void {
 }
 
 add_action('admin_enqueue_scripts',function(){
-    if (current_user_can('manage_options') && isset($_GET['page']) && in_array($_GET['page'],['convivia','convivia-characters'],true))
+    if (isset($_GET['page']) && in_array($_GET['page'],['convivia','convivia-characters','convivia-communications','convivia-registrations','convivia-event-day'],true) && (current_user_can('manage_options') || current_user_can('convivia_check_in')))
         wp_enqueue_style('convivia-dashboard',plugins_url('dashboard.css',__FILE__),[],VERSION);
 });
 
@@ -306,10 +335,10 @@ add_action('admin_post_convivia_lifecycle',function(){
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'),'', ['response'=>403]);
     $id=absint(door_post('event_id')); check_admin_referer('convivia_lifecycle_'.$id);
     $status=door_post('lifecycle');
-    if (!roster_event($id) || !isset(lifecycle_labels()[$status])) wp_die(esc_html__('Invalid event or status.','convivia'));
+    if (!roster_event($id) || !isset(lifecycle_labels()[$status])) admin_action_error(__('Invalid event or status.','convivia'),$id);
     // Separate metadata prevents a stale event editor overwriting lifecycle changes.
     $changed=update_post_meta($id,'_convivia_lifecycle',$status);
-    if (!$changed && get_post_meta($id,'_convivia_lifecycle',true)!==$status) wp_die(esc_html__('Status could not be saved.','convivia'));
+    if (!$changed && get_post_meta($id,'_convivia_lifecycle',true)!==$status) admin_action_error(__('Status could not be saved.','convivia'),$id);
     wp_safe_redirect(add_query_arg('saved','1',dashboard_url($id))); exit;
 });
 
@@ -317,11 +346,11 @@ add_action('admin_post_convivia_duplicate',function(){
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'),'', ['response'=>403]);
     $id=absint(door_post('event_id')); check_admin_referer('convivia_duplicate_'.$id);
     $event=roster_event($id);
-    if (!$event) wp_die(esc_html__('Event not found.','convivia'));
+    if (!$event) admin_action_error(__('Event not found.','convivia'),$id);
     $copy=wp_insert_post(wp_slash(['post_type'=>EVENT_TYPE,'post_status'=>'draft',
         'post_title'=>sprintf(__('%s (Copy)','convivia'),$event->post_title),'post_author'=>get_current_user_id()]),true);
-    if (is_wp_error($copy) || !$copy) wp_die(esc_html__('Unable to duplicate the event.','convivia'));
+    if (is_wp_error($copy) || !$copy) admin_action_error(__('Unable to duplicate the event.','convivia'),$id);
     $settings=duplicate_settings(event_settings($id)); unset($settings['lifecycle']);
-    if (!update_post_meta($copy,EVENT_META,wp_slash($settings))) wp_die(esc_html__('Draft was created, but settings could not be copied. Check the Events list before retrying.','convivia'));
+    if (!update_post_meta($copy,EVENT_META,wp_slash($settings))) admin_action_error(__('Draft was created, but settings could not be copied. Check the Events list before retrying.','convivia'),$id);
     wp_safe_redirect(get_edit_post_link($copy,'raw')); exit;
 });

@@ -211,7 +211,8 @@ function registration_screen(): void {
     $notices = ['recorded'=>'Offline payment recorded.','reversed'=>'Offline payment record reversed. No refund was issued.',
         'error'=>'The record could not be changed. Refresh the roster and verify the payment details.'];
     $notice = is_string($_GET['cash_notice'] ?? null) ? $_GET['cash_notice'] : '';
-    if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>', $notice==='error'?'error':'success',esc_html__($notices[$notice],'convivia'));
+    if (isset($notices[$notice]) && $notice==='error') admin_error_dialog(__($notices[$notice],'convivia'));
+    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>', $notice==='error'?'error':'success',esc_html__($notices[$notice],'convivia'));
     if (!ensure_cash_table()) {
         echo '<div class="notice notice-error"><p>' . esc_html__('Cash ledger is unavailable. No payment actions are enabled.','convivia') . '</p></div></div>'; return;
     }

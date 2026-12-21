@@ -178,7 +178,8 @@ function attendees_screen(int $event_id): void {
     if ($saved===null) {echo '<p>'.esc_html__('Attendee records unavailable.','convivia').'</p></div>';return;}
     $notice=is_string($_GET['party_notice']??null)?$_GET['party_notice']:'';
     $notices=['saved'=>'Attendee details saved.','error'=>'The roster was not saved. Verify names, email addresses, couple codes, quantity and the latest revision.','imported'=>'Available complete attendee lists were saved. Existing manual rosters were retained.'];
-    if(isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',$notice==='error'?'warning':'success',esc_html__($notices[$notice],'convivia'));
+    if (isset($notices[$notice]) && $notice==='error') admin_error_dialog(__($notices[$notice],'convivia'));
+    else if(isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',$notice==='error'?'warning':'success',esc_html__($notices[$notice],'convivia'));
     if ($entry_id) {
         $entry=\GFAPI::get_entry($entry_id);
         if (!is_array($entry) || (int)($entry['form_id']??0)!==$form_id || ($entry['status']??'')!=='active') {echo '<p>'.esc_html__('Registration unavailable.','convivia').'</p></div>';return;}

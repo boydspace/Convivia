@@ -6,6 +6,10 @@ function add_filter(...$args){}
 function register_deactivation_hook(...$args){}
 function __($s,$domain=''){return $s;}
 function wp_timezone(){return new DateTimeZone('America/New_York');}
+function wp_unique_id($prefix){return $prefix.'1';}
+function esc_html($s){return htmlspecialchars($s,ENT_QUOTES,'UTF-8');}
+function esc_attr($s){return esc_html($s);}
+function wp_json_encode($s){return json_encode($s);}
 require __DIR__.'/../events.php';
 require __DIR__.'/../registrations.php';
 require __DIR__.'/../communications.php';
@@ -45,4 +49,7 @@ check(capacity_info($settings,$m)['remaining']===92,'capacity math');
 $m['guests']=103;
 check(capacity_info($settings,$m)['remaining']===-3 && capacity_info($settings,$m)['percent']===100,'overcapacity visible');
 check(capacity_info($settings,['state'=>'incomplete'])===null,'unavailable data never looks like zero');
+ob_start(); Convivia\admin_error_dialog('Verify <script> & retry.'); $dialog=ob_get_clean();
+check(strpos($dialog,'<dialog')!==false && strpos($dialog,'method="dialog"')!==false && strpos($dialog,'showModal()')!==false,'errors use dismissible native dialog');
+check(strpos($dialog,'Verify &lt;script&gt; &amp; retry.')!==false && strpos($dialog,'cv-error-fallback')!==false,'message escaped and inline fallback present');
 echo "Dashboard tests passed.\n";

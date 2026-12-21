@@ -189,7 +189,8 @@ function mail_screen(): void {
         'queued'=>'Message queued. It will be processed by WordPress scheduled tasks.','cancelled'=>'Pending messages were cancelled. Messages already processing cannot be recalled.',
         'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.'];
     $notice=is_string($_GET['mail_notice']??null)?$_GET['mail_notice']:'';
-    if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
+    if (isset($notices[$notice]) && in_array($notice,['invalid','error','expired'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
+    else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
     if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div>'; return; }
     $token=is_string($_GET['preview']??null)?$_GET['preview']:'';

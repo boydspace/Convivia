@@ -114,28 +114,28 @@ function render_event_setup(): void {
 add_action('admin_post_convivia_create_event',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
     check_admin_referer('convivia_create_event');
-    if (!wizard_support()) wp_die('Gravity Forms is not available.');
+    if (!wizard_support()) admin_action_error('Gravity Forms is not available.',0,true);
     [$title,$settings,$max,$methods,$errors]=wizard_input(wp_unslash($_POST));
-    if ($errors) wp_die(esc_html('Please review these event settings: '.implode(', ',$errors)), '', ['back_link'=>true]);
-    if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') wp_die('Paid Convivia forms require Gravity Forms to use USD.','',['back_link'=>true]);
+    if ($errors) admin_action_error('Please review these event settings: '.implode(', ',$errors),0,true);
+    if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') admin_action_error('Paid Convivia forms require Gravity Forms to use USD.',0,true);
     $plan=wizard_blueprint($title,$settings['fee'],$max,$methods);
     $form=$plan['form'];
     $form['fields']=array_map(static fn($field)=>\GF_Fields::create($field),$form['fields']);
     $fid=\GFAPI::add_form($form);
-    if (is_wp_error($fid) || !(int)$fid) wp_die('Gravity Forms could not create the registration form.');
+    if (is_wp_error($fid) || !(int)$fid) admin_action_error('Gravity Forms could not create the registration form.',0,true);
     $fid=(int)$fid;
     \GFAPI::update_form_property($fid,'is_active',false);
     $created=\GFAPI::get_form($fid);
     if (!is_array($created) || !empty($created['is_active'])) {
         \GFAPI::delete_form($fid);
-        wp_die('Unable to secure the new form as inactive. No event was created.');
+        admin_action_error('Unable to secure the new form as inactive. No event was created.',0,true);
     }
     $id=wp_insert_post(wp_slash(['post_type'=>EVENT_TYPE,'post_status'=>'draft','post_title'=>$title,'post_author'=>get_current_user_id()]),true);
-    if (is_wp_error($id) || !$id) {\GFAPI::delete_form($fid);wp_die('Unable to create the event.');}
+    if (is_wp_error($id) || !$id) {\GFAPI::delete_form($fid);admin_action_error('Unable to create the event.',0,true);}
     $settings['form_id']=$fid; $settings['mapping']=$plan['mapping']; $settings['attendee_slots']=$plan['slots'];
     $settings['generated_methods']=$plan['methods']; $settings['generated_form']=true; $settings['generated_require_email']=true;
     if (!update_post_meta($id,EVENT_META,wp_slash($settings)) || !add_post_meta($id,'_convivia_generated_form',$fid,true)) {
-        \GFAPI::delete_form($fid); wp_delete_post($id,true); wp_die('Unable to save the form connection.');
+        \GFAPI::delete_form($fid); wp_delete_post($id,true); admin_action_error('Unable to save the form connection.',0,true);
     }
     if (door_post('character_event')==='1') update_post_meta($id,'_convivia_character_event','1');
     wp_safe_redirect(dashboard_url($id));exit;
@@ -252,24 +252,46 @@ function wizard_upgrade_plan(array $settings,array $form,string $title): ?array 
     return ['form'=>$form,'settings'=>$settings];
 }
 
+/** Use the supported API, then confirm an ambiguous response against GF's feed table. */
+function wizard_draft_feeds(int $fid): ?array {
+    if (!$fid) return null;
+    $feeds=\GFAPI::get_feeds(null,$fid,null,null);
+    if (is_array($feeds)) return $feeds;
+    global $wpdb;
+    // Some Gravity Forms versions return WP_Error when there are no matching feeds.
+    // Do not assume that any API error means empty: independently check this form.
+    $previous=$wpdb->suppress_errors(true);
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT id, addon_slug FROM {$wpdb->prefix}gf_addon_feed WHERE form_id=%d",$fid),ARRAY_A);
+    $error=$wpdb->last_error;
+    $wpdb->suppress_errors($previous);
+    return is_array($rows) && !$error?$rows:null;
+}
+
+function wizard_draft_feed_error(?array $feeds): string {
+    if ($feeds===null) return 'Convivia could not verify the form feeds. No changes made.';
+    if (!$feeds) return '';
+    $slugs=[];
+    foreach ($feeds as $feed) if (is_array($feed) && is_string($feed['addon_slug']??null) && $feed['addon_slug']!=='') $slugs[]=$feed['addon_slug'];
+    $labels=$slugs?' ('.implode(', ',array_unique($slugs)).')':'';
+    return 'This draft has '.count($feeds).' configured add-on feed(s)'.$labels.'. Review them in Gravity Forms before upgrading. No changes made.';
+}
+
 add_action('admin_post_convivia_upgrade_draft',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
     $id=absint(door_post('event_id')); check_admin_referer('convivia_upgrade_draft_'.$id);
-    if (!roster_event($id) || !wizard_support() || door_post('confirmed')!=='1') wp_die('Confirm the draft upgrade first.');
+    if (!roster_event($id) || !wizard_support() || door_post('confirmed')!=='1') admin_action_error('Confirm the draft upgrade first.',$id,false,'cv-registration-form');
     $settings=event_settings($id); $fid=(int)$settings['form_id'];
     if (!$fid || (int)get_post_meta($id,'_convivia_generated_form',true)!==$fid || shared_form($id,$fid)
-        || !method_exists('\\GFAPI','update_form') || !method_exists('\\GFAPI','get_feeds') || !method_exists('\\GFAPI','count_entries')) wp_die('This draft cannot be upgraded safely.');
+        || !method_exists('\\GFAPI','update_form') || !method_exists('\\GFAPI','get_feeds') || !method_exists('\\GFAPI','count_entries')) admin_action_error('This draft cannot be upgraded safely.',$id,false,'cv-registration-form');
     $old=\GFAPI::get_form($fid);
     $plan=is_array($old)?wizard_upgrade_plan($settings,$old,get_the_title($id)):null;
-    if (!$plan) wp_die('This form is active, already upgraded, or its fields have been customized. No changes made.');
+    if (!$plan) admin_action_error('This form is active, already upgraded, or its fields have been customized. No changes made.',$id,false,'cv-registration-form');
     foreach (['active','spam','trash'] as $status) {
         $count=\GFAPI::count_entries($fid,['status'=>$status]);
-        if ($count!==0 && $count!=='0') wp_die('The form must have no entries, including spam and trash. No changes made.');
+        if ($count!==0 && $count!=='0') admin_action_error('The form must have no entries, including spam and trash. No changes made.',$id,false,'cv-registration-form');
     }
-    foreach ([true,false] as $active) {
-        $feeds=\GFAPI::get_feeds(null,$fid,null,$active);
-        if (!is_array($feeds) || $feeds) wp_die('Remove or review existing feeds before upgrading this draft. No changes made.');
-    }
+    $feedError=wizard_draft_feed_error(wizard_draft_feeds($fid));
+    if ($feedError!=='') admin_action_error($feedError,$id,false,'cv-registration-form');
     $new=$plan['form'];
     $new['fields']=array_map(static fn($field)=>is_array($field)?\GF_Fields::create($field):$field,$new['fields']);
     $result=\GFAPI::update_form($new);
@@ -286,7 +308,7 @@ add_action('admin_post_convivia_upgrade_draft',function(){
     }
     if (!$ok || !update_post_meta($id,EVENT_META,wp_slash($plan['settings']))) {
         $rollback=\GFAPI::update_form($old);
-        wp_die(is_wp_error($rollback)||!$rollback?'Upgrade and rollback failed. Keep the form inactive and review its settings.':'Upgrade was not completed. The previous draft was restored.');
+        admin_action_error(is_wp_error($rollback)||!$rollback?'Upgrade and rollback failed. Keep the form inactive and review its settings.':'Upgrade was not completed. The previous draft was restored.',$id,false,'cv-registration-form');
     }
     wp_safe_redirect(dashboard_url($id)); exit;
 });
@@ -316,17 +338,17 @@ function wizard_event_panel(int $id,array $settings): void {
 add_action('admin_post_convivia_form_status',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
     $id=absint(door_post('event_id'));check_admin_referer('convivia_form_status_'.$id);
-    if (!roster_event($id) || !wizard_support()) wp_die('Event or Gravity Forms unavailable.');
+    if (!roster_event($id) || !wizard_support()) admin_action_error('Event or Gravity Forms unavailable.',$id,false,'cv-registration-form');
     $settings=event_settings($id);$fid=(int)$settings['form_id'];$form=\GFAPI::get_form($fid);
-    if (empty($settings['generated_form']) || !is_array($form) || !empty($form['is_trash']) || shared_form($id,$fid)) wp_die('Generated form unavailable.');
+    if (empty($settings['generated_form']) || !is_array($form) || !empty($form['is_trash']) || shared_form($id,$fid)) admin_action_error('Generated form unavailable.',$id,false,'cv-registration-form');
     $open=door_post('open')==='1';
-    if ($open && (in_array(lifecycle_status($settings),['completed','archived'],true) || door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form))) wp_die('Review the form and payment setup before opening.');
+    if ($open && (in_array(lifecycle_status($settings),['completed','archived'],true) || door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form))) admin_action_error('Review the form and payment setup before opening.',$id,false,'cv-registration-form');
     $result=\GFAPI::update_form_property($fid,'is_active',$open);
     $form=\GFAPI::get_form($fid);
-    if (is_wp_error($result) || !is_array($form) || (bool)$form['is_active']!==$open) wp_die('Form status could not be changed.');
+    if (is_wp_error($result) || !is_array($form) || (bool)$form['is_active']!==$open) admin_action_error('Form status could not be changed.',$id,false,'cv-registration-form');
     if (!in_array(lifecycle_status(event_settings($id)),['completed','archived'],true)) {
         $status=$open?'registration_open':'registration_closed';
-        if (!update_post_meta($id,'_convivia_lifecycle',$status) && get_post_meta($id,'_convivia_lifecycle',true)!==$status) wp_die('Form availability changed, but the event status could not be updated. Review the workspace.');
+        if (!update_post_meta($id,'_convivia_lifecycle',$status) && get_post_meta($id,'_convivia_lifecycle',true)!==$status) admin_action_error('Form availability changed, but the event status could not be updated. Review the workspace.',$id,false,'cv-registration-form');
     }
     wp_safe_redirect(dashboard_url($id));exit;
 });

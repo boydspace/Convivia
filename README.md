@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.11.1 improves generated registration forms:** combined first/last name fields, required individual attendee email addresses, clean form titles, and a distinct admission-ticket menu icon. The guided event workspace and closeout checklist remain available.
+**Version 0.11.2 improves draft upgrade feed verification and displays event action errors in dismissible dialogs.** Version 0.11.1 improved generated registration forms: combined first/last name fields, required individual attendee email addresses, clean form titles, and a distinct admission-ticket menu icon. The guided event workspace and closeout checklist remain available.
 
 ## Guided event workspace
 - Choose Convivia > Dashboard > Manage event. The checklist recommends the next action from actual event and registration state rather than marking tasks complete merely because a page was visited.

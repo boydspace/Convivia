@@ -200,7 +200,8 @@ function door_screen(): void {
         'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.',
         'walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.','individual-checked'=>'Attendee checked in.','individual-undone'=>'Attendee check-in reversed.','walkin-roster-review'=>'Walk-in registered, but the individual roster needs review.'];
     $notice=is_string($_GET['door_notice']??null)?$_GET['door_notice']:'';
-    if(isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['error','walkin-error'],true)?'warning':'success',esc_html__($notices[$notice],'convivia'));
+    if (isset($notices[$notice]) && in_array($notice,['error','walkin-error'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
+    else if(isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['error','walkin-error'],true)?'warning':'success',esc_html__($notices[$notice],'convivia'));
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
     $context=door_context($event_id);
     if (!$context) {
