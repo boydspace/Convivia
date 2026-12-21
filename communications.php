@@ -67,7 +67,7 @@ function mail_presets(): array {
 }
 
 function mail_audiences(): array {
-    return ['all'=>'All active registrations','paid'=>'Paid (online or recorded cash)','unpaid'=>'No completed payment','review'=>'Payment needs review','individual'=>'One registration'];
+    return ['all'=>'All active registrations','paid'=>'Paid (online, cash or check)','unpaid'=>'No completed payment','review'=>'Payment needs review','individual'=>'One registration'];
 }
 
 function mail_matches(string $audience,array $entry,?array $cash,int $event_id,int $individual=0): bool {
