@@ -62,10 +62,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir convivia
-          cp convivia.php github-updates.php events.php registrations.php communications.php event-day.php event-day.js event-day.css dashboard.php dashboard.css attendees.php wizard.php characters.php individual-day.php workspace.php README.md convivia/
+          # All root-level runtime modules and assets must be shipped, including new ones.
+          cp -- *.php *.js *.css README.md convivia/
           zip -qr convivia.zip convivia
           unzip -t convivia.zip
           test "$(unzip -Z1 convivia.zip | grep -c '^convivia/convivia.php$')" -eq 1
+          # Boot the actual extracted ZIP, not the source checkout, before publication.
+          scratch=$(mktemp -d)
+          unzip -q convivia.zip -d "$scratch"
+          php tests/package-bootstrap.php "$scratch/convivia/convivia.php"
       - name: Publish verified stable release
         env:
           GH_TOKEN: ${{ github.token }}
