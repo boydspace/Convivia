@@ -38,6 +38,20 @@ foreach ($slots as $slot) check($fields[$slot['email']]['isRequired']===true,'ev
 $free=wizard_blueprint('Free dinner','0',2,['online']);
 check(!$free['methods'] && !isset($free['mapping']['payment_method']),'free form has no payment fields');
 $settings=array_replace(event_defaults(),['fee'=>'10.00','mapping'=>$map,'attendee_slots'=>$slots,'generated_form'=>true,'generated_require_email'=>true,'generated_methods'=>$plan['methods'],'form_id'=>1]);
+$billing=array_values(array_filter($plan['form']['fields'],fn($f)=>$f['type']==='address'));
+check(count($billing)===1 && Convivia\wizard_billing_ready($plan['form'],$map['payment_method']),'one required card-only billing address');
+check(array_column($billing[0]['inputs'],'id')===array_map(fn($part)=>$billing[0]['id'].'.'.$part,range(1,6)),'address uses standard six input IDs');
+check($billing[0]['id']===(int)$map['payment_method']+1,'billing address follows payment method');
+foreach ([$free,wizard_blueprint('Offline','10.00',2,['cash','check'])] as $noCard)
+    check(!in_array('address',array_column($noCard['form']['fields'],'type'),true),'no billing address for free or offline-only form');
+$existing=$plan['form'];$existing['fields']=array_values(array_filter($existing['fields'],fn($f)=>$f['type']!=='address'));
+$existing['fields'][]=['id'=>999,'type'=>'square','label'=>'Card'];
+$added=Convivia\wizard_billing_plan($settings,$existing);
+check($added && Convivia\wizard_billing_ready($added,$map['payment_method']),'existing Square draft gets billing address');
+check(array_values(array_filter($added['fields'],fn($f)=>$f['type']!=='address'))===$existing['fields'],'draft preserves every original field and its order');
+check(Convivia\wizard_billing_plan($settings,$added)===null && Convivia\wizard_billing_plan($settings,array_replace($existing,['is_active'=>true]))===null,'no duplicate address or active-form mutation');
+$bad=$added;foreach ($bad['fields'] as &$f) if ($f['type']==='address') $f['conditionalLogic']['rules'][0]['value']='cash';unset($f);
+check(!Convivia\wizard_billing_ready($bad,$map['payment_method']) && Convivia\wizard_billing_plan($settings,$bad)===null,'misconfigured existing address requires manual review');
 $entry=[$map['quantity']=>'2',$map['payment_method']=>'cash'];
 foreach ([0,1] as $i){$entry[$slots[$i]['first']]='First';$entry[$slots[$i]['last']]='Last';$entry[$slots[$i]['couple']]='A';$entry[$slots[$i]['email']]="guest$i@example.org";}
 $entry[$slots[2]['first']]='Hidden guest';

@@ -2,7 +2,12 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.12.0 adds configurable advance-payment reservations.** Version 0.11.2 improves draft upgrade feed verification and displays event action errors in dismissible dialogs. Version 0.11.1 improved generated registration forms: combined first/last name fields, required individual attendee email addresses, clean form titles, and a distinct admission-ticket menu icon. The guided event workspace and closeout checklist remain available.
+**Version 0.12.1 adds a conditional billing address for Square payments.** Version 0.12.0 adds configurable advance-payment reservations. Version 0.11.2 improves draft upgrade feed verification and displays event action errors in dismissible dialogs. Version 0.11.1 improved generated registration forms: combined first/last name fields, required individual attendee email addresses, clean form titles, and a distinct admission-ticket menu icon. The guided event workspace and closeout checklist remain available.
+
+## Billing address
+- New paid forms with Square enabled include a required native Gravity Forms Address field displayed only for the online payment choice. Cash, check, and free registrations do not require a billing address.
+- In the event workspace's Registration form panel, **Add billing address** updates an unused, inactive draft without changing existing field IDs or payment feeds. Existing address fields are not overwritten; review them manually if needed. Forms with existing entries require a manual review in Gravity Forms. Previously active forms remain operational after the plugin update; close and review them before reopening.
+- Review the Square card field and feed, map the billing address where supported, and test every payment choice before opening registration. Convivia does not collect card data or copy billing addresses into its attendee roster.
 
 ## Advance-payment reservations
 - For paid generated forms, use the Payment policy section of the inactive event registration panel. Set a future deadline before the event, enter cash/check payment instructions and optionally select an automatic reminder. Changing the payment timing policy requires an unused form; it does not replace the form ID or payment choice values. Existing advance-payment deadlines may be edited with registration closed. New events can configure the policy in the event creator.

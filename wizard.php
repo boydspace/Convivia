@@ -74,6 +74,50 @@ function wizard_name_options(int $id): array {
     return ['nameFormat'=>'advanced','isRequired'=>true,'inputs'=>$inputs];
 }
 
+function wizard_billing_options(int $id,string $payment): array {
+    $inputs=[];
+    foreach ([1=>'Street Address',2=>'Address Line 2',3=>'City',4=>'State / Province',5=>'ZIP / Postal Code',6=>'Country'] as $part=>$label) {
+        $input=['id'=>$id.'.'.$part,'label'=>$label,'isHidden'=>false];
+        if ($part===6) $input['defaultValue']='US';
+        $inputs[]=$input;
+    }
+    return ['addressType'=>'international','isRequired'=>true,'inputs'=>$inputs,
+        'description'=>'Enter the billing address associated with your payment card.',
+        'conditionalLogic'=>['actionType'=>'show','logicType'=>'all','rules'=>[['fieldId'=>(int)$payment,'operator'=>'is','value'=>'online']]]];
+}
+
+function wizard_billing_ready(array $form,string $payment): bool {
+    if ($payment==='') return false;
+    foreach ($form['fields']??[] as $raw) {
+        $field=(array)$raw;
+        if (($field['type']??'')!=='address' || empty($field['isRequired']) || !empty($field['hideCountry']) || !empty($field['hideState'])) continue;
+        $logic=$field['conditionalLogic']??[];$rules=$logic['rules']??[];
+        if (($logic['actionType']??'')!=='show' || count($rules)!==1 || (string)($rules[0]['fieldId']??'')!==$payment || ($rules[0]['operator']??'')!=='is' || ($rules[0]['value']??'')!=='online') continue;
+        $visible=[];
+        foreach ($field['inputs']??[] as $input) if (empty($input['isHidden'])) $visible[]=(string)$input['id'];
+        $required=array_map(fn($part)=>$field['id'].'.'.$part,[1,3,4,5,6]);
+        if (!array_diff($required,$visible)) return true;
+    }
+    return false;
+}
+
+/** Add only an address to an unused, inactive draft; never replace an existing field. */
+function wizard_billing_plan(array $settings,array $form): ?array {
+    if (empty($settings['generated_form']) || !money_cents($settings['fee']??'') || !in_array('online',$settings['generated_methods']??[],true)
+        || !array_key_exists('is_active',$form) || !empty($form['is_active']) || !empty($form['is_trash'])) return null;
+    $payment=$settings['mapping']['payment_method']??'';$position=null;$ids=[];
+    foreach ($form['fields']??[] as $index=>$raw) {
+        $field=(array)$raw;$id=(string)($field['id']??'');
+        if (!ctype_digit($id) || (int)$id<1 || (int)$id>=PHP_INT_MAX || isset($ids[(int)$id]) || ($field['type']??'')==='address') return null;
+        $ids[(int)$id]=true;
+        if ($id===$payment && ($field['type']??'')==='radio' && !empty($field['enableChoiceValue']) && in_array('online',array_column($field['choices']??[],'value'),true)) $position=$index;
+    }
+    if ($position===null) return null;
+    $id=max(array_keys($ids))+1;
+    array_splice($form['fields'],$position+1,0,[['id'=>$id,'type'=>'address','label'=>'Billing Address']+wizard_billing_options($id,$payment)]);
+    return $form;
+}
+
 /** Deterministic form and private roster mapping, without writing to WordPress. */
 function wizard_blueprint(string $title, string $fee, int $max, array $methods): array {
     $paid = money_cents($fee) > 0;
@@ -120,6 +164,7 @@ function wizard_blueprint(string $title, string $fee, int $max, array $methods):
         $choices=[];
         foreach ($methods as $method) if (isset($labels[$method])) $choices[]=['text'=>$labels[$method],'value'=>$method];
         $mapping['payment_method']=$add('radio','Payment method',['choices'=>$choices,'enableChoiceValue'=>true,'isRequired'=>true]);
+        if (in_array('online',$methods,true)) $add('address','Billing Address',wizard_billing_options($next,$mapping['payment_method']));
         $add('total','Registration total');
     }
     return [
@@ -241,6 +286,8 @@ function wizard_payment_ready(array $settings,array $form): bool {
     foreach ($settings['attendee_slots']??[] as $slot) foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) return false;
     if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') return false;
     if (!in_array('online',$settings['generated_methods']??[],true)) return true;
+    // Do not interrupt registrations on previously opened legacy forms after a plugin update.
+    if (empty($form['is_active']) && !wizard_billing_ready($form,$settings['mapping']['payment_method']??'')) return false;
     if (!method_exists('\GFAPI','get_feeds') || !class_exists('\GFSquare')) return false;
     $feeds=\GFAPI::get_feeds(null,(int)$settings['form_id'],'gravityformssquare',true);
     return is_array($feeds) && wizard_square_ready($feeds,$form,$settings['mapping']['payment_method']??'');
@@ -439,6 +486,36 @@ add_action('admin_post_convivia_upgrade_draft',function(){
     wp_safe_redirect(dashboard_url($id)); exit;
 });
 
+add_action('admin_post_convivia_add_billing_address',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $id=absint(door_post('event_id'));check_admin_referer('convivia_add_billing_address_'.$id);
+    $error=static function(string $message) use ($id) {admin_action_error($message,$id,false,'cv-registration-form');};
+    if (!roster_event($id) || !wizard_support()) $error('Event or Gravity Forms unavailable.');
+    $settings=event_settings($id);$fid=(int)$settings['form_id'];
+    if (!$fid || (int)get_post_meta($id,'_convivia_generated_form',true)!==$fid || shared_form($id,$fid) || in_array(lifecycle_status($settings),['completed','archived'],true)) $error('This form cannot be updated safely.');
+    $old=\GFAPI::get_form($fid);
+    $new=is_array($old)?wizard_billing_plan($settings,$old):null;
+    if (!$new || !roster_mapping_valid($settings,$old)) $error('Close the generated form and review any existing address fields. No changes made.');
+    foreach (['active','spam','trash'] as $status) {
+        $count=\GFAPI::count_entries($fid,['status'=>$status]);
+        if ($count!==0 && $count!=='0') $error('This form already has entries. Add or review the billing address in Gravity Forms instead. No changes made.');
+    }
+    $new['fields']=array_map(static fn($field)=>is_array($field)?\GF_Fields::create($field):$field,$new['fields']);
+    $result=\GFAPI::update_form($new);$saved=\GFAPI::get_form($fid);
+    $ok=!is_wp_error($result) && $result && is_array($saved) && empty($saved['is_active']) && roster_mapping_valid($settings,$saved)
+        && wizard_billing_ready($saved,$settings['mapping']['payment_method']);
+    if ($ok) {
+        $expected=array_map(fn($field)=>(string)$field->id,$new['fields']);
+        $actual=array_map(fn($field)=>(string)$field->id,$saved['fields']);
+        $ok=$expected===$actual;
+    }
+    if (!$ok) {
+        $rollback=\GFAPI::update_form($old);
+        $error(is_wp_error($rollback)||!$rollback?'Billing address could not be added or restored. Keep registration closed and review the form.':'Billing address could not be added. The previous draft was restored.');
+    }
+    wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
+});
+
 function wizard_event_panel(int $id,array $settings): void {
     if (empty($settings['generated_form'])) return;
     $fid=(int)$settings['form_id']; $form=wizard_support()?\GFAPI::get_form($fid):null;
@@ -463,7 +540,13 @@ function wizard_event_panel(int $id,array $settings): void {
         echo '<p>Upgrade an unused draft to combined first/last name fields, required attendee emails and a clean form title. The form ID and payment field IDs stay the same. Only forms without entries or feeds can be upgraded.</p><p><label><input type="checkbox" name="confirmed" value="1" required> I have reviewed any custom fields and notifications.</label></p><button class="button">Upgrade draft form</button></form>';
     }
     if ($online) {
-        echo '<p>Square setup: add the Square card field, display it only when Payment method is Credit or debit card (Square), then create one active Square feed charging the form total only for that same choice. Connect the parish Square account and test card, cash and check submissions before opening.</p>';
+        if (wizard_billing_ready($form,$settings['mapping']['payment_method']??'')) echo '<p><strong>Billing address:</strong> Required for credit or debit card payments only.</p>';
+        elseif (!$active && wizard_billing_plan($settings,$form) && !in_array(lifecycle_status($settings),['completed','archived'],true)) {
+            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_add_billing_address"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+            wp_nonce_field('convivia_add_billing_address_'.$id);
+            echo '<p>Add the required card-only billing address to this unused draft. Existing fields and payment feeds are retained.</p><button class="button">Add billing address</button></form>';
+        } else echo '<p><strong>Billing address needs review.</strong> Close registration if active, then verify the Address field is required, includes street, city, state, postal code and country, and is shown only for card payments.</p>';
+        echo '<p>Square setup: add the Square card field, display it only when Payment method is Credit or debit card (Square), then create one active Square feed charging the form total only for that same choice. Map the billing address in the Square feed where supported. Connect the parish Square account and test card, cash and check submissions before opening.</p>';
         printf('<p><a class="button" href="%s">Square feed settings</a> %s</p>',esc_url(admin_url('admin.php?page=gf_edit_forms&view=settings&subview=gravityformssquare&id='.$fid)),wizard_payment_ready($settings,$form)?'Feed structure matches. Test before opening.':'Square setup is not ready.');
     }
     printf('<p><label for="cv-embed">Embed on your event page (YOOtheme shortcode element)</label><br><input id="cv-embed" class="large-text" readonly value="%s" onclick="this.select()"></p>',esc_attr('[gravityform id="'.$fid.'" title="false" description="true" ajax="false"]'));
