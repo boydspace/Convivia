@@ -178,7 +178,7 @@ function door_screen(): void {
     foreach (roster_events() as $event) if (door_event($event->ID)) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">'.esc_html__('Open event','convivia').'</button></form>';
     if (!$event_id || !door_event($event_id)){echo '</div>';return;}
-    $notices=['checked'=>'Party checked in.','undone'=>'Check-in reversed.','cash'=>'Cash payment recorded.','walkin'=>'Walk-in registered. Review payment and check in the party.',
+    $notices=['checked'=>'Party checked in.','undone'=>'Check-in reversed.','cash'=>'Offline payment recorded.','walkin'=>'Walk-in registered. Review payment and check in the party.',
         'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.',
         'walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.'];
     $notice=is_string($_GET['door_notice']??null)?$_GET['door_notice']:'';
@@ -211,7 +211,7 @@ function door_screen(): void {
     }
     echo '<div class="convivia-door-tools"><label for="convivia-arrival-search">'.esc_html__('Find an attendee','convivia').'</label><input id="convivia-arrival-search" type="search" autocomplete="off" placeholder="'.esc_attr__('Name or entry number','convivia').'"><label for="convivia-arrival-filter" class="screen-reader-text">'.esc_html__('Filter arrivals','convivia').'</label><select id="convivia-arrival-filter"><option value="all">'.esc_html__('All registrations','convivia').'</option><option value="waiting">'.esc_html__('Not checked in','convivia').'</option><option value="checked">'.esc_html__('Checked in','convivia').'</option><option value="review">'.esc_html__('Review payment or attendance','convivia').'</option></select><a class="button" href="'.esc_url(door_url($event_id)).'">'.esc_html__('Refresh','convivia').'</a></div>';
     echo '<p id="convivia-arrival-count" aria-live="polite"></p><div class="convivia-arrival-list">';
-    $payment_labels=['cash'=>'Cash recorded','online'=>'Paid online','unpaid'=>'Payment not confirmed','refunded'=>'Refunded','review'=>'Review payment','conflict'=>'Payment conflict'];
+    $payment_labels=['cash'=>'Offline paid','online'=>'Paid online','unpaid'=>'Payment not confirmed','refunded'=>'Refunded','review'=>'Review payment','conflict'=>'Payment conflict'];
     $check_labels=['waiting'=>'Not checked in','checked'=>'Checked in','changed'=>'Guest count changed','conflict'=>'Check-in conflict'];
     foreach ($entries as $entry) {
         $id=(int)$entry['id']; $name=door_name($entry,$settings['mapping']); $qty=guest_quantity($entry,$settings['mapping']);
@@ -221,7 +221,7 @@ function door_screen(): void {
         printf('<article id="convivia-arrival-%d" class="convivia-arrival" data-search="%s" data-state="%s" data-review="%s"><div class="convivia-arrival-name"><h3>%s</h3><span>#%d  /  %s</span></div><div class="convivia-arrival-status"><span class="convivia-pill %s">%s</span><span class="convivia-pill %s">%s</span></div><div class="convivia-arrival-actions">',
             $id,esc_attr($name.' #'.$id),esc_attr($state),$review?'1':'0',esc_html($name?:__('Unnamed registration','convivia')),$id,
             esc_html($qty===null?__('Invalid guest count','convivia'):sprintf(_n('%d guest','%d guests',$qty,'convivia'),$qty)),
-            in_array($payment,['cash','online'],true)?'good':'warn',esc_html__($payment_labels[$payment],'convivia'),
+            in_array($payment,['cash','online'],true)?'good':'warn',esc_html($payment==='cash'?sprintf(__('%s recorded','convivia'),offline_method_label($record)):__($payment_labels[$payment],'convivia')),
             $state==='checked'?'good':($state==='waiting'?'neutral':'warn'),esc_html__($check_labels[$state],'convivia'));
         if (door_can_check($entry,$settings,$check)) door_action($event_id,$id,0,'check',$qty,__('Check in party','convivia'),true);
         if ($check && (int)$check['event_id']===$event_id && (int)$check['form_id']===$form_id)
@@ -229,6 +229,7 @@ function door_screen(): void {
         if (cash_allowed($entry,$settings,$record)) {
             $amount=expected_cash($entry,$settings);
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)),false);
+            door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),false,'check');
         }
         echo '</div></article>';
     }
@@ -237,10 +238,12 @@ function door_screen(): void {
     if (current_user_can('manage_options')) render_door_history($event_id);
     echo '</div>';
 }
-function door_action(int $event_id,int $entry_id,int $record_id,string $operation,int $amount,string $label,bool $primary): void {
+function door_action(int $event_id,int $entry_id,int $record_id,string $operation,int $amount,string $label,bool $primary,string $method='cash'): void {
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
     foreach (['action'=>'convivia_door_action','event_id'=>$event_id,'entry_id'=>$entry_id,'record_id'=>$record_id,'operation'=>$operation,'amount'=>$amount] as $key=>$value)
         printf('<input type="hidden" name="%s" value="%s">',esc_attr($key),esc_attr($value));
+    printf('<input type="hidden" name="method" value="%s">',esc_attr($method));
+    if ($operation==='cash' && $method==='check') printf('<input type="text" name="reference" maxlength="30" placeholder="%s" aria-label="%s">',esc_attr__('Check number (optional)','convivia'),esc_attr__('Check number','convivia'));
     wp_nonce_field("convivia_door_{$event_id}_{$entry_id}_{$record_id}_{$operation}");
     printf('<button class="button%s">%s</button></form>',$primary?' button-primary':'',esc_html($label));
 }
@@ -306,9 +309,8 @@ add_action('admin_post_convivia_door_action',function(){
         $ok=$wpdb->query($wpdb->prepare("UPDATE $table SET active_entry=NULL,undone_by=%d,undone_at=%s WHERE id=%d AND event_id=%d AND form_id=%d AND entry_id=%d AND active_entry IS NOT NULL",$user,$now,$record_id,$event_id,$form_id,$id));
         if ($ok===1) door_redirect($event_id,'undone',$id);
     } elseif ($op==='cash' && !$record_id && cash_allowed($entry,$settings,$cash[$id]??null) && $amount===expected_cash($entry,$settings)) {
-        $cash_table=cash_table();
-        $ok=$wpdb->query($wpdb->prepare("INSERT IGNORE INTO $cash_table (event_id,form_id,entry_id,active_entry,amount_cents,recorded_by,recorded_at) VALUES (%d,%d,%d,%d,%d,%d,%s)",$event_id,$form_id,$id,$id,$amount,$user,$now));
-        if ($ok===1) door_redirect($event_id,'cash',$id);
+        $method=door_post('method')?:'cash'; $reference=door_post('reference');
+        if (offline_insert($event_id,$form_id,$id,$amount,$method,$reference)) door_redirect($event_id,'cash',$id);
     }
     door_redirect($event_id,'error',$id);
 });
@@ -321,6 +323,7 @@ function door_csv_row(array $entry,array $settings,?array $cash,?array $check,in
     $mapping=$settings['mapping'];
     $state=door_check_state($entry,$settings,$check,$event_id);
     $payment=door_payment($entry,$cash,$event_id);
+    if ($payment==='cash' && offline_method($cash)==='check') $payment='check';
     $cash_matches=$cash && (int)$cash['event_id']===$event_id;
     $check_matches=$check && (int)$check['event_id']===$event_id && (int)$check['form_id']===(int)$settings['form_id'];
     return array_map(__NAMESPACE__.'\\csv_safe',[(int)$entry['id'],door_name($entry,$mapping),mapped_value($entry,$mapping,'email'),mapped_value($entry,$mapping,'phone'),
@@ -339,7 +342,7 @@ add_action('admin_post_convivia_door_export',function(){
     nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="convivia-event-'.$event_id.'-attendance.csv"');
     $stream=fopen('php://output','w');
     fwrite($stream,"\xEF\xBB\xBF");
-    fputcsv($stream,['Entry ID','Name','Email','Phone','Registered guests','Payment classification','GF payment status','GF currency','GF payment amount','Recorded cash USD','Check-in state','Checked-in guests','Checked in UTC'],',','"','');
+    fputcsv($stream,['Entry ID','Name','Email','Phone','Registered guests','Payment classification','GF payment status','GF currency','GF payment amount','Recorded offline USD','Check-in state','Checked-in guests','Checked in UTC'],',','"','');
     $seen=[];
     foreach ($entries as $entry) {
         $id=(int)$entry['id']; $seen[$id]=true;
