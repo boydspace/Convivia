@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.3.0 adds a private registration roster and local cash reconciliation.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.4.0 adds event email communications.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -27,6 +27,14 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - The history remains available if Gravity Forms is unavailable or the form changes. A recorded cash payment is not written to Gravity Forms; existing confirmation emails and payment feeds remain unchanged.
 - Capacity is informational and counts active entries, including unpaid registrations. This release does not enforce capacity or collect payments.
 
+## Communications
+- Open Convivia > Communications, choose an event, and compose a plain-text message or start with an editable event details, reminder, payment reminder, or thank-you template.
+- Select all active registrations, paid, no completed payment, needs review, or an individual entry. Use the mapped registration email field. Duplicate addresses are combined; invalid addresses are skipped. Preview shows an example and the recipient list, and confirmation is required.
+- Leave scheduling blank for the next queue run, or pick a future date and time in the WordPress timezone. The preview lasts 15 minutes. A confirmed campaign uses the approved recipient snapshot; new entries are not automatically added. Prior to sending, eligibility and address are rechecked.
+- WordPress Cron processes up to 10 messages per minute using the site's existing wp_mail configuration. Configure reliable server cron and SMTP for production. If a campaign is over 24 hours late, pending messages expire rather than sending stale reminders.
+- History distinguishes accepted by WordPress, failed, skipped, unknown, expired, and cancelled. Accepted is not proof of inbox delivery. Interrupted or failed sends are never automatically retried. Cancel pending emails from history; already-processing messages cannot be recalled.
+- The administrator-only mail ledger retains recipient addresses, subject and status. Pending message bodies are stored until processed or cancelled; expired previews are temporary. This is event-related communication, not a marketing list or consent-management system. Do not use it to send unrelated promotions.
+
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
 - A version tag matching the plugin header (e.g. `v0.1.0`) creates a tested ZIP and a draft release.
@@ -36,6 +44,7 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 ## Roadmap
 1. Event settings and configurable Gravity Forms mapping (implemented).
 2. Registration roster, Gravity Forms payment visibility and auditable one-click cash records (implemented).
-3. Notifications and templates, reminders, capacity, check-in and exports.
+3. Notifications, editable templates, filtered and scheduled event reminders (implemented).
+4. Check-in and exports.
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.
