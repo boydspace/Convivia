@@ -260,37 +260,59 @@ add_action('admin_post_convivia_create_event',function(){
 
 /** Accept only a single active Square payment feed limited to the online choice. */
 function wizard_square_ready(array $feeds,array $form,string $payment): bool {
-    if (count($feeds)!==1) return false;
+    return !wizard_square_errors($feeds,$form,$payment);
+}
+function wizard_square_errors(array $feeds,array $form,string $payment): array {
+    $errors=[];
+    if (count($feeds)!==1) $errors[]='Exactly one active Square payment feed is required for this form.';
     $feed=reset($feeds); $meta=$feed['meta']??[];
     $exact=static function($logic) use ($payment): bool {
         $rules=$logic['rules']??[];
         return is_array($rules) && count($rules)===1 && (string)($rules[0]['fieldId']??'')===$payment
             && ($rules[0]['operator']??'')==='is' && ($rules[0]['value']??'')==='online';
     };
-    if (empty($feed['is_active']) || empty($meta['feed_condition_conditional_logic']) || ($meta['paymentAmount']??'')!=='form_total'
-        || !$exact($meta['feed_condition_conditional_logic_object']['conditionalLogic']??[])) return false;
-    foreach ($form['fields']??[] as $field)
-        if (in_array($field->type??'',['square','square_creditcard'],true) && ($field->conditionalLogic['actionType']??'')==='show' && $exact($field->conditionalLogic)) return true;
-    return false;
+    if (count($feeds)===1) {
+        if (empty($feed['is_active'])) $errors[]='Activate the Square payment feed.';
+        if (($meta['paymentAmount']??'')!=='form_total') $errors[]='Set the Square feed Payment Amount to Form Total.';
+        if (empty($meta['feed_condition_conditional_logic']) || !$exact($meta['feed_condition_conditional_logic_object']['conditionalLogic']??[])) $errors[]='Set the Square feed condition to Payment method is Credit or debit card (Square), with no additional rules.';
+    }
+    $card=false;$conditional=false;
+    foreach ($form['fields']??[] as $field) {
+        if (!in_array($field->type??'',['square','square_creditcard'],true)) continue;
+        $card=true;
+        if (($field->conditionalLogic['actionType']??'')==='show' && $exact($field->conditionalLogic)) $conditional=true;
+    }
+    if (!$card) $errors[]='Add the Square card field in the Gravity Forms editor.';
+    elseif (!$conditional) $errors[]='Set the Square card field to show only when Payment method is Credit or debit card (Square).';
+    return $errors;
 }
 function wizard_payment_ready(array $settings,array $form): bool {
-    if (!roster_mapping_valid($settings,$form)) return false;
+    return !wizard_payment_errors($settings,$form);
+}
+function wizard_payment_errors(array $settings,array $form): array {
+    $errors=[];
+    if (!roster_mapping_valid($settings,$form)) $errors[]='One or more registration field mappings are missing. Review the generated form fields.';
     if (advance_policy($settings)) {
-        if (!reservation_deadline($settings) || !event_datetime($settings['start']) || $settings['payment_deadline']>=$settings['start']) return false;
+        if (!reservation_deadline($settings) || !event_datetime($settings['start']) || $settings['payment_deadline']>=$settings['start']) $errors[]='Set a valid advance-payment deadline before the event.';
         $policy=wizard_policy_plan($settings,$form);
-        if (!$policy) return false;
-        foreach ($form['fields'] as $i=>$field)
-            if ((string)$field->id===($settings['mapping']['payment_method']??'') && $field->choices!==$policy['form']['fields'][$i]->choices) return false;
+        if (!$policy) $errors[]='The payment method field no longer matches the configured payment policy.';
+        else foreach ($form['fields'] as $i=>$field)
+            if ((string)$field->id===($settings['mapping']['payment_method']??'') && $field->choices!==$policy['form']['fields'][$i]->choices) $errors[]='Save the payment policy again to synchronize the payment choice labels.';
     }
     $choices=gf_field_choices($form);
-    foreach ($settings['attendee_slots']??[] as $slot) foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) return false;
-    if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') return false;
-    if (!in_array('online',$settings['generated_methods']??[],true)) return true;
+    foreach ($settings['attendee_slots']??[] as $slot) foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) $errors[]='One or more individual attendee fields are missing from the form.';
+    if (money_cents($settings['fee'])>0 && \GFCommon::get_currency()!=='USD') $errors[]='Set the Gravity Forms currency to USD.';
+    if (!in_array('online',$settings['generated_methods']??[],true)) return array_values(array_unique($errors));
     // Do not interrupt registrations on previously opened legacy forms after a plugin update.
-    if (empty($form['is_active']) && !wizard_billing_ready($form,$settings['mapping']['payment_method']??'')) return false;
-    if (!method_exists('\GFAPI','get_feeds') || !class_exists('\GFSquare')) return false;
-    $feeds=\GFAPI::get_feeds(null,(int)$settings['form_id'],'gravityformssquare',true);
-    return is_array($feeds) && wizard_square_ready($feeds,$form,$settings['mapping']['payment_method']??'');
+    if (empty($form['is_active']) && !wizard_billing_ready($form,$settings['mapping']['payment_method']??'')) $errors[]='Add or review the required card-only billing address.';
+    // The official Square add-on uses GF_Square (GFSquare is its JavaScript name).
+    if (!method_exists('\GFAPI','get_feeds') || !class_exists('\GF_Square')) $errors[]='The Gravity Forms Square add-on or feed API is unavailable.';
+    else {
+        $feeds=\GFAPI::get_feeds(null,(int)$settings['form_id'],'gravityformssquare',true);
+        if (!is_array($feeds)) $errors[]='Unable to retrieve an active Square feed. Verify that the feed is enabled in Gravity Forms.';
+        else $errors=array_merge($errors,wizard_square_errors($feeds,$form,$settings['mapping']['payment_method']??''));
+    }
+    return array_values(array_unique($errors));
 }
 
 /** Protect generated forms from altered quantities or invalid couple pairings before payment. */
@@ -522,6 +544,8 @@ function wizard_event_panel(int $id,array $settings): void {
     echo '<section id="cv-registration-form" class="cv-panel cv-workspace-extra"><h2>Registration form</h2>';
     if (!is_array($form) || !empty($form['is_trash'])) {echo '<p>Generated form unavailable. Restore it in Gravity Forms.</p></section>';return;}
     $active=!empty($form['is_active']); $online=in_array('online',$settings['generated_methods'],true);
+    $errors=wizard_payment_errors($settings,$form);
+    if (!$active && advance_policy($settings) && reservation_deadline($settings)<=time()) $errors[]='The advance-payment deadline has passed. Set a future deadline before opening registration.';
     printf('<p><strong>%s</strong></p><p><a class="button" href="%s">Edit form / preview</a></p>',$active?'Active':'Inactive draft',esc_url(admin_url('admin.php?page=gf_edit_forms&id='.$fid)));
     if (money_cents($settings['fee'])>0) {
         echo '<div id="cv-payment-policy"><h3>Payment policy</h3>';
@@ -547,13 +571,18 @@ function wizard_event_panel(int $id,array $settings): void {
             echo '<p>Add the required card-only billing address to this unused draft. Existing fields and payment feeds are retained.</p><button class="button">Add billing address</button></form>';
         } else echo '<p><strong>Billing address needs review.</strong> Close registration if active, then verify the Address field is required, includes street, city, state, postal code and country, and is shown only for card payments.</p>';
         echo '<p>Square setup: add the Square card field, display it only when Payment method is Credit or debit card (Square), then create one active Square feed charging the form total only for that same choice. Map the billing address in the Square feed where supported. Connect the parish Square account and test card, cash and check submissions before opening.</p>';
-        printf('<p><a class="button" href="%s">Square feed settings</a> %s</p>',esc_url(admin_url('admin.php?page=gf_edit_forms&view=settings&subview=gravityformssquare&id='.$fid)),wizard_payment_ready($settings,$form)?'Feed structure matches. Test before opening.':'Square setup is not ready.');
+        printf('<p><a class="button" href="%s">Square feed settings</a> %s</p>',esc_url(admin_url('admin.php?page=gf_edit_forms&view=settings&subview=gravityformssquare&id='.$fid)),!$errors?'Feed structure matches. Test before opening.':'Setup needs review.');
+    }
+    if ($errors) {
+        echo '<div class="notice notice-warning inline"><p><strong>Registration setup needs attention</strong></p><ul style="list-style:disc;padding-left:20px;">';
+        foreach ($errors as $error) printf('<li>%s</li>',esc_html($error));
+        echo '</ul></div>';
     }
     printf('<p><label for="cv-embed">Embed on your event page (YOOtheme shortcode element)</label><br><input id="cv-embed" class="large-text" readonly value="%s" onclick="this.select()"></p>',esc_attr('[gravityform id="'.$fid.'" title="false" description="true" ajax="false"]'));
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_form_status"><input type="hidden" name="event_id" value="'.esc_attr($id).'"><input type="hidden" name="open" value="'.($active?'0':'1').'">';
     wp_nonce_field('convivia_form_status_'.$id);
     if (!$active) echo '<p><label><input type="checkbox" name="reviewed" value="1" required> I have reviewed the generated registration form and tested its payment options, if applicable.</label></p>';
-    echo '<button class="button '.($active?'':'button-primary').'" '.(!$active&&(!wizard_payment_ready($settings,$form)||in_array(lifecycle_status($settings),['completed','archived'],true))?'disabled':'').'>'.($active?'Close registration form':'Open registration form').'</button></form><p class="description">This also updates the event status, except for completed or archived events. A public registration page must be created separately.</p></section>';
+    echo '<button class="button '.($active?'':'button-primary').'" '.(!$active&&($errors||in_array(lifecycle_status($settings),['completed','archived'],true))?'disabled':'').'>'.($active?'Close registration form':'Open registration form').'</button></form><p class="description">This also updates the event status, except for completed or archived events. A public registration page must be created separately.</p></section>';
 }
 add_action('admin_post_convivia_form_status',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);

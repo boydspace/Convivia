@@ -121,10 +121,24 @@ define('ARRAY_A','ARRAY_A');
 class GFAPI {
     public static $feeds=[];
     public static function get_feeds($ids,$form,$addon,$active) {
-        check($ids===null && $form===16 && $addon===null && $active===null,'checks both statuses for the current form');
+        check($ids===null && (($form===16 && $addon===null && $active===null) || ($form===1 && $addon==='gravityformssquare' && $active===true)),'checks appropriate feed scope and status');
         return self::$feeds;
     }
 }
+// Match the actual PHP class exposed by the official Square add-on, not its JS name.
+class GF_Square {}
+class GFCommon { public static function get_currency(){return 'USD';} }
+$squareDraft=$draft;
+$squareDraft['fields'][]=(object)['type'=>'square','id'=>999,'conditionalLogic'=>$logic];
+GFAPI::$feeds=[['is_active'=>true,'meta'=>['paymentAmount'=>'form_total','feed_condition_conditional_logic'=>true,'feed_condition_conditional_logic_object'=>['conditionalLogic'=>$logic]]]];
+check(Convivia\wizard_payment_ready($settings,$squareDraft),'real GF_Square class permits correctly configured form');
+check(Convivia\wizard_payment_errors($settings,$squareDraft)===[],'ready form has no setup errors');
+GFAPI::$feeds[0]['meta']['paymentAmount']='wrong';
+check(in_array('Set the Square feed Payment Amount to Form Total.',Convivia\wizard_payment_errors($settings,$squareDraft),true),'wrong payment amount gets actionable error');
+GFAPI::$feeds[0]['meta']['paymentAmount']='form_total';
+check(in_array('Add the Square card field in the Gravity Forms editor.',Convivia\wizard_payment_errors($settings,$draft),true),'missing card field identified');
+GFAPI::$feeds=[];
+check(!Convivia\wizard_payment_ready($settings,$squareDraft),'missing active feed still blocks opening');
 class DraftFeedDB {
     public $prefix='wp_',$last_error='',$rows=[],$fail=false,$suppressed=false,$query='';
     public function suppress_errors($value) {$old=$this->suppressed;$this->suppressed=$value;return $old;}
