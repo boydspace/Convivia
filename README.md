@@ -97,8 +97,8 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
-- A version tag matching the plugin header (e.g. `v0.1.0`) creates a tested ZIP and a draft release.
-- Review the draft asset before publishing. Published stable releases with a valid digest become eligible for native WordPress updates.
+- Every push to main runs the PHP test matrix. When the plugin header and VERSION constant specify a new, higher stable version, the workflow builds the ZIP, pins a draft release to the tested commit, verifies GitHub's uploaded SHA-256 digest, then publishes the stable release automatically.
+- Bump both version declarations for every deployable change. Already published versions are never replaced; do not reuse their tags. Pull requests never publish releases. Enable auto-updates per WordPress site to install subsequent verified releases.
 - Private event records are stored in WordPress. Do not commit credentials, guest information, or payment data.
 
 ## Roadmap
