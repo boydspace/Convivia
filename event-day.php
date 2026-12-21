@@ -207,6 +207,7 @@ add_action('admin_menu',function(){
 add_action('admin_enqueue_scripts',function($hook){
     if (isset($_GET['page']) && $_GET['page']==='convivia-event-day' && door_access()) {
         wp_enqueue_script('convivia-event-day',plugins_url('event-day.js',__FILE__),[],VERSION,true);
+        if (door_admin_access()) wp_enqueue_script('convivia-door-qr',plugins_url('door-qr.js',__FILE__),[],VERSION,true);
         wp_enqueue_style('convivia-event-day',plugins_url('event-day.css',__FILE__),[],VERSION);
     }
 });

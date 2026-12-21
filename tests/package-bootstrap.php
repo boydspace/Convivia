@@ -17,8 +17,9 @@ foreach (glob(dirname($plugin).'/*') as $file) {
     }
 }
 require $plugin;
-if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel') || !function_exists('Convivia\\workflow_mail_screen') || !function_exists('Convivia\\door_portal_session_valid')) {
+if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel') || !function_exists('Convivia\\workflow_mail_screen') || !function_exists('Convivia\\door_device_valid')) {
     fwrite(STDERR, "Packaged Convivia did not load its welcome module.\n");
     exit(1);
 }
 echo 'Packaged Convivia ' . \Convivia\VERSION . " bootstrapped successfully.\n";
+

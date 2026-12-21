@@ -54,22 +54,58 @@ foreach (['=1+1','+2','-1','@SUM(1)','   =1',"\t1","\nhello"] as $formula) check
 check(csv_safe('Sam')==='Sam','ordinary CSV text unchanged');
 $row=door_csv_row($entry,$settings,['event_id'=>8,'amount_cents'=>2000],$checkin,8);
 check($row[1]==='Sam Guest' && $row[5]==='cash' && $row[9]==='20.00' && $row[10]==='checked' && $row[11]==='2','CSV values');
-$now=1700000000;$key='test-only-operation-key';$code='ABCDEF0123456789ABCDEF01';
-$config=['generation'=>str_repeat('a',32),'expires'=>$now+3600,'hash'=>Convivia\door_portal_code_hash($code,$key)];
-check(Convivia\door_portal_code_valid($code,$config,$now,$key),'valid volunteer access code');
-check(!Convivia\door_portal_code_valid(str_repeat('B',24),$config,$now,$key),'wrong code rejected');
-check(!Convivia\door_portal_code_valid($code,$config,$now+3600,$key),'expired code rejected');
-$session=Convivia\door_portal_session(8,$config,$now,$key);
-check(Convivia\door_portal_session_valid($session,8,$config,$now,$key),'valid event session');
-check(!Convivia\door_portal_session_valid($session,9,$config,$now,$key),'cross event session rejected');
-check(!Convivia\door_portal_session_valid($session,8,[],$now,$key),'revoked session rejected');
-check(!Convivia\door_portal_session_valid($session,8,array_replace($config,['generation'=>str_repeat('b',32)]),$now,$key),'rotated code revokes session');
-check(!Convivia\door_portal_session_valid($session,8,array_replace($config,['expires'=>$now+100]),$now,$key),'shortened event invalidates session');
-check(!Convivia\door_portal_session_valid($session,8,$config,$now+3600,$key),'expired session rejected');
-check(!Convivia\door_portal_session_valid($session.'a',8,$config,$now,$key),'tampered session rejected');
-check(!Convivia\door_portal_session_valid($session,8,$config,$now,'different-key'),'invalid signature rejected');
-$long=array_replace($config,['expires'=>$now+86400]);$longsession=Convivia\door_portal_session(8,$long,$now,$key);
-check(!Convivia\door_portal_session_valid($longsession,8,$long,$now+43200,$key),'session limited to twelve hours');
+$now=1700000000;$key='test-only-operation-key';$end=$now+3600;
+[$pair,$display]=Convivia\door_pair_new($now,$end,$key);
+check(preg_match('/^[0-9]{6}$/D',$display['pin'])===1,'six digit PIN including leading zeros');
+check(Convivia\door_pair_valid($pair,$display['pin'],$now,$key),'valid PIN');
+check(Convivia\door_pair_valid($pair,$display['token'],$now,$key),'valid QR token');
+check(!Convivia\door_pair_valid($pair,'wrong',$now,$key),'wrong secret rejected');
+check(!Convivia\door_pair_valid($pair,$display['pin'],$now+300,$key),'PIN expires after five minutes');
+check(!Convivia\door_pair_valid(array_replace($pair,['attempts'=>5]),$display['token'],$now,$key),'locked pairing rejects both secrets');
+check($pair['pin']!==$display['pin'] && $pair['token']!==$display['token'],'stored secrets hashed');
+// In-memory model of the atomic database operations used by the portal.
+function wp_json_encode($data){return json_encode($data);}
+class DoorPairDB {
+    public $options='wp_options';public $rows=[];
+    function prepare($query,...$args){return [$query,$args];}
+    function get_var($q){return $this->rows[$q[1][0]]??null;}
+    function query($q){
+        [$sql,$args]=$q;
+        if (strpos($sql,'INSERT IGNORE')===0) {
+            [$name,$new]=$args;if(isset($this->rows[$name]))return 0;$this->rows[$name]=$new;return 1;
+        }
+        [$new,$name,$old]=$args;if(($this->rows[$name]??null)!==$old)return 0;$this->rows[$name]=$new;return 1;
+    }
+}
+$wpdb=new DoorPairDB();
+check(Convivia\door_pair_write(8,null,['pair'=>$pair,'devices'=>[]]),'create event pairing state');
+[$raw,$state]=Convivia\door_pair_state(8);
+$session=Convivia\door_pair_claim(8,$display['pin'],'iPad',$now,$end,$key);
+check(is_string($session),'PIN claims one device');
+check(Convivia\door_pair_claim(8,$display['token'],'Other',$now,$end,$key)===null,'QR cannot reuse consumed PIN');
+check(!Convivia\door_pair_write(8,$raw,['pair'=>$pair,'devices'=>[]]),'stale write cannot resurrect pairing after claim');
+[$raw,$state]=Convivia\door_pair_state(8);
+check(Convivia\door_device_valid($session,$state,$now,$end,$key),'paired device authorized');
+check(!Convivia\door_device_valid($session,[], $now,$end,$key),'other event has no device authorization');
+check(!Convivia\door_device_valid($session,$state,$now,$now,$key),'event expiry blocks device');
+check(!Convivia\door_device_valid($session,$state,$now+3600,$end,$key),'expired device rejected');
+check(!Convivia\door_device_valid($session.'a',$state,$now,$end,$key),'tampered session rejected');
+[$state['pair'],$second]=Convivia\door_pair_new($now,$end,$key);
+check(Convivia\door_pair_write(8,$raw,$state),'generate another pairing without revoking first device');
+$second_session=Convivia\door_pair_claim(8,$second['token'],'Second tablet',$now,$end,$key);
+check(is_string($second_session),'QR token claims second device');
+[, $state]=Convivia\door_pair_state(8);
+check(Convivia\door_device_valid($session,$state,$now,$end,$key)&&Convivia\door_device_valid($second_session,$state,$now,$end,$key),'both devices authorized');
+check(Convivia\door_device_revoke(8,Convivia\door_device_id($session,$key)),'revoke first device');
+[$raw,$state]=Convivia\door_pair_state(8);
+check(!Convivia\door_device_valid($session,$state,$now,$end,$key)&&Convivia\door_device_valid($second_session,$state,$now,$end,$key),'individual revocation preserves other tablet');
+[$state['pair'],$locked]=Convivia\door_pair_new($now,$end,$key);Convivia\door_pair_write(8,$raw,$state);
+for($i=0;$i<5;$i++) check(Convivia\door_pair_claim(8,'not valid','Bad',$now,$end,$key)===null,'invalid claim');
+check(Convivia\door_pair_claim(8,$locked['pin'],'Valid',$now,$end,$key)===null,'five attempts lock code across all clients');
+[$raw,$state]=Convivia\door_pair_state(8);
+check(Convivia\door_pair_write(8,$raw,['pair'=>null,'devices'=>[]]),'revoke all');
+[, $state]=Convivia\door_pair_state(8);
+check(!Convivia\door_device_valid($second_session,$state,$now,$end,$key),'revoke all invalidates remaining device');
 check(Convivia\door_portal_expiry(['end'=>'2027-02-05T22:00'])===(new DateTimeImmutable('2027-02-05T22:00',wp_timezone()))->getTimestamp(),'expiry uses event timezone');
 check(Convivia\door_portal_expiry(['end'=>'2027-02-05T22:00','lifecycle'=>'completed'])===0,'completed event closes portal');
 check(Convivia\door_portal_expiry(['end'=>'invalid'])===0,'invalid end closes portal');
@@ -83,3 +119,4 @@ check(Convivia\door_front_csrf('undo')!==Convivia\door_front_csrf('check'),'CSRF
 check(Convivia\door_front_event_id()===8 && Convivia\door_actor()===0,'volunteer actor scoped to event');
 unset($GLOBALS['convivia_door_portal']);
 echo "Event day and volunteer access tests passed.\n";
+

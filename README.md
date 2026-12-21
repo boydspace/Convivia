@@ -2,6 +2,8 @@
 
 Parish event and registration management for WordPress.
 
+**Version 0.17.0 adds single-use QR and six-digit PIN pairing for tablets.** In Event day > Volunteer tablet access, generate a pairing code, scan using the tablet camera (or enter the PIN), optionally name the device and pair. Codes expire after five minutes, lock after five failed attempts across clients, and are consumed on first use. A new pairing code does not disconnect previously paired browsers. Refresh the device list and revoke individual or all devices. Sessions expire no later than the event end or twelve hours. Existing 0.16 access codes and sessions must be paired again. The QR is generated locally using the MIT-licensed Project Nayuki QR Code generator (door-qr.js), without transmitting pairing tokens to an external service. No WordPress login is granted. HTTPS and cache exclusions remain required.
+
 **Version 0.16.0 adds AJAX attendance and volunteer tablet access.** Check-in and undo update the roster and totals without navigating away, retaining the search and filter. In Event day, choose the event and open **Volunteer tablet access** to generate a private check-in URL and code. Share the code privately; it is displayed for ten minutes, expires at the event end, and can be revoked or rotated immediately. Volunteer browser sessions last at most twelve hours and never grant WordPress access. Volunteers can check in and undo attendance for that event only, not record payments, export, or edit registrations. The shared volunteer code is logged as Volunteer access, not an individual staff identity. HTTPS is required. Exclude URLs containing `convivia_checkin` from any full-page/CDN caching and verify in a signed-out browser before sharing. This portal requires a working internet connection; Refresh retrieves current attendance, including changes made from other devices.
 
 **Version 0.13.2 adds an event-specific attendee welcome email.** In Communications, customize the message and enable the separate paid-attendee welcome. One personalized email per attendee slot is queued after a full online, cash, or check payment is verified. Shared addresses receive each attendee's message. Existing completed payments are not backfilled; pending mail is rechecked against current payment and attendee details, and duplicate automatic sends are suppressed. WordPress scheduled tasks process the queue; the purchaser's payment receipt remains separate.
@@ -134,3 +136,4 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 6. Group attendee rosters and cash/check recording (implemented).
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.
+

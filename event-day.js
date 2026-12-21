@@ -1,5 +1,39 @@
 (() => {
     "use strict";
+    // Pairing secrets travel in the URL fragment (never in the request URL).
+    const fragment = /^#pair=([a-f0-9]{32})$/.exec(window.location.hash);
+    if (fragment) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        const token = document.getElementById('cv-qr-token');
+        if (token) {
+            token.value = fragment[1];
+            const pin = document.getElementById('cv-code');
+            pin.required = false; pin.disabled = true;
+            document.getElementById('cv-pin-field').hidden = true;
+            document.getElementById('cv-pair-instructions').textContent = 'QR code scanned. Name this device if you wish, then pair it to open the check-in roster.';
+        }
+    }
+    const renderQR = () => {
+        const target = document.getElementById('cv-pair-qr');
+        if (!target) return;
+        try {
+            const qr = qrcodegen.QrCode.encodeText(target.dataset.pairUrl, qrcodegen.QrCode.Ecc.MEDIUM);
+            const scale = 6, quiet = 4, canvas = document.createElement('canvas');
+            canvas.width = canvas.height = (qr.size + 2 * quiet) * scale;
+            canvas.setAttribute('aria-label', 'QR code for pairing one check-in device');
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#000';
+            for (let y=0;y<qr.size;y++) for (let x=0;x<qr.size;x++) if (qr.getModule(x,y)) ctx.fillRect((x+quiet)*scale,(y+quiet)*scale,scale,scale);
+            target.replaceChildren(canvas);
+        } catch (error) {target.textContent = 'QR code unavailable. Use the six-digit PIN.';}
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderQR);
+    else renderQR();
+    document.addEventListener('click', e => {
+        const button = e.target.closest?.('[data-confirm]');
+        if (button && !window.confirm(button.dataset.confirm)) e.preventDefault();
+    });
     const printButton = document.getElementById('cv-print-roster');
     if (printButton) printButton.addEventListener('click', () => window.print());
     const workspace = () => document.getElementById('convivia-door-workspace');
