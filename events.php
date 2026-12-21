@@ -6,7 +6,7 @@ const EVENT_META = '_convivia_settings';
 
 function event_defaults(): array {
     return ['start' => '', 'end' => '', 'location' => '', 'capacity' => '',
-        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => [], 'attendee_list_field' => ''];
+        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => [], 'attendee_list_field' => '', 'attendee_slots' => [], 'generated_form' => false, 'generated_methods' => []];
 }
 
 function event_settings(int $id): array {
@@ -98,6 +98,11 @@ function sanitize_event_settings(array $input, array $old, ?array $forms): array
         $out['registration_url'] = esc_url_raw($url, ['http', 'https']);
     else $errors[] = 'url';
 
+    // Generated forms own their price and mappings; keep the manual editor from drifting.
+    if (!empty($old['generated_form'])) {
+        $out['fee']=$old['fee'];
+        return [$out,array_unique($errors)];
+    }
     // If GF is unavailable, retain the stored mapping, even when other settings change.
     if ($forms !== null && array_key_exists('form_id', $input)) {
         $form_id = $value('form_id');
@@ -139,7 +144,7 @@ function sanitize_event_settings(array $input, array $old, ?array $forms): array
 /** Null means integration unavailable; [] means available, no forms. */
 function available_forms(): ?array {
     if (!class_exists('\GFAPI')) return null;
-    $forms = \GFAPI::get_forms(true, false);
+    $forms = \GFAPI::get_forms(null, false);
     if (!is_array($forms)) return null;
     $result = [];
     foreach ($forms as $form) {
@@ -167,13 +172,17 @@ function event_details_box($post): void {
     echo '<table class="form-table" role="presentation">';
     foreach ($fields as $key => [$label, $type, $attrs]) {
         printf('<tr><th scope="row"><label for="convivia-%1$s">%2$s</label></th><td><input class="regular-text" id="convivia-%1$s" name="convivia_event[%1$s]" type="%3$s" value="%4$s"%5$s></td></tr>',
-            esc_attr($key), esc_html($label), esc_attr($type), esc_attr($settings[$key]), $attrs);
+            esc_attr($key), esc_html($label), esc_attr($type), esc_attr($settings[$key]), $attrs . ($key==='fee' && !empty($settings['generated_form']) ? ' readonly' : ''));
     }
     echo '</table><p class="description">' . esc_html(sprintf(__('Times use the WordPress timezone (%s). Capacity and fee are reference values only; they do not change form limits or payments.', 'convivia'), wp_timezone_string())) . '</p>';
 }
 
 function event_registration_box($post): void {
     $settings = event_settings($post->ID);
+    if (!empty($settings['generated_form'])) {
+        printf('<p>Generated registration form #%d. Pricing and individual attendee mappings were set by the setup wizard.</p><p><a class="button" href="%s">Manage registration form</a></p>',(int)$settings['form_id'],esc_url(dashboard_url((int)$post->ID)));
+        return;
+    }
     $forms = available_forms();
     if ($forms === null) {
         echo '<p>' . esc_html__('Gravity Forms is unavailable. Existing form settings are retained.', 'convivia') . '</p>';
