@@ -3,7 +3,7 @@
  * Plugin Name: Convivia
  * Plugin URI: https://github.com/boydspace/Convivia
  * Description: Parish event and registration management.
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author: Andrew Boyd
@@ -15,10 +15,11 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/github-updates.php';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const EVENT_TYPE = 'convivia_event';
 
 require_once __DIR__ . '/events.php';
+require_once __DIR__ . '/registrations.php';
 
 add_action('init', function () {
     // Private WordPress posts provide the initial event data model.
@@ -85,7 +86,7 @@ function dashboard(): void {
         <div class="card">
             <h2><?php echo esc_html__('Integration status', 'convivia'); ?></h2>
             <p><?php echo esc_html(class_exists('GFAPI') ? __('Gravity Forms is available.', 'convivia') : __('Gravity Forms is not active.', 'convivia')); ?></p>
-            <p><?php echo esc_html__('Configure event details and connect a Gravity Forms registration form. Existing forms and payments are unchanged.', 'convivia'); ?></p>
+            <p><?php echo esc_html__('Connect a registration form to view guests, online payment statuses and local cash records. Existing form and payment settings are unchanged.', 'convivia'); ?></p>
             <p><?php echo esc_html(sprintf(__('Convivia version %s', 'convivia'), VERSION)); ?></p>
         </div>
     </div>
