@@ -2,7 +2,17 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.8.0 adds guided creation of a dedicated Gravity Forms registration form.** Event details and mappings are private administrator-only records. Existing manually mapped forms and entries are not modified.
+**Version 0.9.0 adds private per-event character management and individual character delivery.** The v0.8.0 guided registration form creator is retained; existing forms and entries are not modified.
+
+## Character events
+1. Open Convivia > Characters and choose an event, or use the Characters card on the event dashboard.
+2. Add the roles from your own or licensed event materials: character name, overview, and private instructions. Characters can be created before registration opens.
+3. Optionally link two character roles as partners. Partner links are reciprocal; each role can have only one partner.
+4. Save the individual attendees through the Attendees screen (bulk save complete form details or edit a registration manually). Assign one saved attendee to each character. Registered couple partners are shown and mismatched role pairings are flagged for manual review.
+5. Open the character, review its exact individual email preview and recipient, and explicitly confirm sending. No general campaign or automatic email sends character secrets. Shared email addresses are flagged.
+6. The email status records a mail-system acceptance, failure or uncertain result, not delivery confirmation. Already accepted/uncertain messages lock editing and repeat sends until explicitly unlocked after review. A sending reservation is never automatically retried. Unlocking cannot recall previously emailed information.
+
+Character assignments bind to saved attendee revisions and slots; if an attendee record changes or registration is removed, email sending is blocked until the assignment is explicitly reviewed. Character data remains administrator-only, independent from payment records and the public registration form. The limit is 300 roles per event. Character records are not duplicated when an event is copied. No role content is provided with the plugin.
  
 ## Guided event setup
 1. Activate Gravity Forms, then choose **Convivia > Dashboard > Add event**.
