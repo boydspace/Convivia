@@ -137,12 +137,10 @@ function dashboard_capacity(array $settings,array $metrics): void {
 }
 
 function dashboard_event_links(int $id): void {
-    printf('<div class="cv-action-grid"><a class="cv-action" href="%s"><span class="dashicons dashicons-groups"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-email-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-yes-alt"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-admin-generic"></span><strong>%s</strong><small>%s</small></a><a class="cv-action" href="%s"><span class="dashicons dashicons-id"></span><strong>%s</strong><small>%s</small></a></div>',
-        esc_url(roster_url($id)),esc_html__('Registrations','convivia'),esc_html__('Guests and payment records','convivia'),
-        esc_url(mail_url($id)),esc_html__('Communications','convivia'),esc_html__('Compose and schedule email','convivia'),
-        esc_url(door_url($id)),esc_html__('Event day','convivia'),esc_html__('Check-in, walk-ins and attendance','convivia'),
-        esc_url(get_edit_post_link($id)),esc_html__('Event settings','convivia'),esc_html__('Details and form mapping','convivia'),
-        esc_url(character_url($id)),esc_html__('Characters','convivia'),esc_html__('Roles and individual assignments','convivia'));
+    echo '<nav class="cv-event-nav" aria-label="Event tools">';
+    foreach (['Registrations'=>roster_url($id),'Attendees'=>party_url($id),'Characters'=>character_url($id),'Communications'=>mail_url($id),'Event day'=>door_url($id),'Settings'=>get_edit_post_link($id)] as $label=>$url)
+        printf('<a href="%s">%s</a>',esc_url($url),esc_html($label));
+    echo '</nav>';
 }
 
 function dashboard_lifecycle_badge(array $settings): void {
@@ -225,8 +223,8 @@ function dashboard_event($event): void {
     echo '</div>'; dashboard_lifecycle_badge($settings); echo '</div>';
     if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>'.esc_html__('Event status updated.','convivia').'</p></div>';
     dashboard_event_links($id);
+    $facts=workspace_panel($id,$settings,$metrics,$mail);
     wizard_event_panel($id,$settings);
-    printf('<p><a class="button button-primary" href="%s">%s</a></p>',esc_url(party_url($id)),esc_html__('Manage individual attendees','convivia'));
     echo '<div class="cv-detail-grid"><section class="cv-panel"><h2>'.esc_html__('Registration overview','convivia').'</h2>';
     if ($metrics['state']==='ready') {
         echo '<div class="cv-overview">';
@@ -264,12 +262,14 @@ function dashboard_event($event): void {
         printf('<dt>%s</dt><dd>%s</dd>',esc_html__($label,'convivia'),esc_html($value));
     echo '</dl>';
     if ($settings['registration_url']) printf('<p><a href="%s" target="_blank" rel="noopener noreferrer">%s</a></p>',esc_url($settings['registration_url']),esc_html__('Open public registration page','convivia'));
-    echo '</section></div><section class="cv-panel cv-management"><h2>'.esc_html__('Event management','convivia').'</h2>';
+    echo '</section></div>';
+    workspace_closeout_panel($id,$settings,$facts,wp_date('Y-m-d\TH:i'));
+    echo '<section id="cv-event-status" class="cv-panel cv-management cv-workspace-extra"><h2>'.esc_html__('Event management','convivia').'</h2>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_lifecycle"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_lifecycle_'.$id);
     echo '<label for="cv-lifecycle">'.esc_html__('Status','convivia').'</label> <select id="cv-lifecycle" name="lifecycle">';
     foreach (lifecycle_labels() as $key=>$label) printf('<option value="%s"%s>%s</option>',esc_attr($key),selected(lifecycle_status($settings),$key,false),esc_html($label));
-    echo '</select> <button class="button">'.esc_html__('Save status','convivia').'</button><p class="description">'.esc_html__('Status organizes Convivia events. It does not open or close the Gravity Forms form or stop queued email.','convivia').'</p></form>';
+    echo '</select> <button class="button">'.esc_html__('Save status','convivia').'</button><p class="description">'.esc_html__('Changing this status manually does not open or close a form or stop queued email. Use the registration panel to change a generated form\'s availability.','convivia').'</p></form>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_duplicate"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_duplicate_'.$id);
     echo '<button class="button">'.esc_html__('Duplicate as new event','convivia').'</button><p class="description">'.esc_html__('Copies location, capacity and fee into a new planning draft. Dates, registration form, URL, payments, attendees and communications are not copied.','convivia').'</p></form></section></div>';

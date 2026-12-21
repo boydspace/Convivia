@@ -99,7 +99,7 @@ function render_event_setup(): void {
     echo '</div><p class="description">Dates use '.esc_html(wp_timezone_string()).'. Capacity is a planning target, not a hard admission limit.</p><h2>Payment options</h2><p>For paid events, allow the following methods. Free events have no payment fields.</p><fieldset>';
     foreach (['cash'=>'Cash at the event','check'=>'Check','online'=>'Online payment through Square (requires separate feed setup)'] as $key=>$label)
         printf('<label class="cv-wizard-check"><input type="checkbox" name="%s" value="1" %s> %s</label>',esc_attr($key),$key==='online'?'':'checked',esc_html($label));
-    echo '</fieldset><h2>Attendee information</h2><p>The form collects individual names, optional emails, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
+    echo '</fieldset><h2>Event type</h2><p><label><input type="checkbox" name="character_event" value="1"> This event uses assigned characters (e.g. a murder mystery dinner)</label></p><h2>Attendee information</h2><p>The form collects individual names, optional emails, dietary restrictions and couple codes. The contact can register multiple people with one payment.</p><p>The new form starts inactive. Review its preview and payment settings before opening registration.</p><button class="button button-primary">Create event and registration form</button></form></div>';
 }
 
 add_action('admin_post_convivia_create_event',function(){
@@ -128,6 +128,7 @@ add_action('admin_post_convivia_create_event',function(){
     if (!update_post_meta($id,EVENT_META,wp_slash($settings)) || !add_post_meta($id,'_convivia_generated_form',$fid,true)) {
         \GFAPI::delete_form($fid); wp_delete_post($id,true); wp_die('Unable to save the form connection.');
     }
+    if (door_post('character_event')==='1') update_post_meta($id,'_convivia_character_event','1');
     wp_safe_redirect(dashboard_url($id));exit;
 });
 
@@ -197,7 +198,7 @@ add_filter('gform_validation',function($result){
 function wizard_event_panel(int $id,array $settings): void {
     if (empty($settings['generated_form'])) return;
     $fid=(int)$settings['form_id']; $form=wizard_support()?\GFAPI::get_form($fid):null;
-    echo '<section class="cv-panel"><h2>Registration form</h2>';
+    echo '<section id="cv-registration-form" class="cv-panel cv-workspace-extra"><h2>Registration form</h2>';
     if (!is_array($form) || !empty($form['is_trash'])) {echo '<p>Generated form unavailable. Restore it in Gravity Forms.</p></section>';return;}
     $active=!empty($form['is_active']); $online=in_array('online',$settings['generated_methods'],true);
     printf('<p><strong>%s</strong></p><p><a class="button" href="%s">Edit form / preview</a></p>',$active?'Active':'Inactive draft',esc_url(admin_url('admin.php?page=gf_edit_forms&id='.$fid)));
@@ -209,7 +210,7 @@ function wizard_event_panel(int $id,array $settings): void {
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_form_status"><input type="hidden" name="event_id" value="'.esc_attr($id).'"><input type="hidden" name="open" value="'.($active?'0':'1').'">';
     wp_nonce_field('convivia_form_status_'.$id);
     if (!$active) echo '<p><label><input type="checkbox" name="reviewed" value="1" required> I have reviewed the generated registration form and tested its payment options, if applicable.</label></p>';
-    echo '<button class="button '.($active?'':'button-primary').'" '.(!$active&&!wizard_payment_ready($settings,$form)?'disabled':'').'>'.($active?'Deactivate registration form':'Activate registration form').'</button></form></section>';
+    echo '<button class="button '.($active?'':'button-primary').'" '.(!$active&&(!wizard_payment_ready($settings,$form)||in_array(lifecycle_status($settings),['completed','archived'],true))?'disabled':'').'>'.($active?'Close registration form':'Open registration form').'</button></form><p class="description">This also updates the event status, except for completed or archived events. A public registration page must be created separately.</p></section>';
 }
 add_action('admin_post_convivia_form_status',function(){
     if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
@@ -218,9 +219,13 @@ add_action('admin_post_convivia_form_status',function(){
     $settings=event_settings($id);$fid=(int)$settings['form_id'];$form=\GFAPI::get_form($fid);
     if (empty($settings['generated_form']) || !is_array($form) || !empty($form['is_trash']) || shared_form($id,$fid)) wp_die('Generated form unavailable.');
     $open=door_post('open')==='1';
-    if ($open && (door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form))) wp_die('Review the form and payment setup before opening.');
+    if ($open && (in_array(lifecycle_status($settings),['completed','archived'],true) || door_post('reviewed')!=='1' || !wizard_payment_ready($settings,$form))) wp_die('Review the form and payment setup before opening.');
     $result=\GFAPI::update_form_property($fid,'is_active',$open);
     $form=\GFAPI::get_form($fid);
     if (is_wp_error($result) || !is_array($form) || (bool)$form['is_active']!==$open) wp_die('Form status could not be changed.');
+    if (!in_array(lifecycle_status(event_settings($id)),['completed','archived'],true)) {
+        $status=$open?'registration_open':'registration_closed';
+        if (!update_post_meta($id,'_convivia_lifecycle',$status) && get_post_meta($id,'_convivia_lifecycle',true)!==$status) wp_die('Form availability changed, but the event status could not be updated. Review the workspace.');
+    }
     wp_safe_redirect(dashboard_url($id));exit;
 });

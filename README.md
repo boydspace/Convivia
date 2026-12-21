@@ -2,7 +2,15 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.10.0 adds individual event-day attendance.** Payment remains at registration level. The version 0.9 character library and individual emails are retained.
+**Version 0.11.0 adds a guided event workspace and closeout checklist.** The individual event-day attendance and character management tools are retained.
+
+## Guided event workspace
+- Choose Convivia > Dashboard > Manage event. The checklist recommends the next action from actual event and registration state rather than marking tasks complete merely because a page was visited.
+- Add event details, configure registration and payment options, optionally enable character tasks, review registration availability, save named attendees, assign characters, review individual email status, manage arrivals and close out.
+- Character tasks are optional for ordinary parish events. Choose the character-based event option in the creator or enable it in the workspace. Events with existing roles retain character steps.
+- The generated registration form panel opens/closes the form and updates its event lifecycle together. Completed or archived events cannot be reopened from that panel until the administrator changes their status. Manual forms remain externally managed; an administrator can record a configuration-specific review.
+- The summary displays live attendance and confirmed payment amounts, not a bank reconciliation. The guided completion action requires a past event, inactive form, available registration/attendance data without unresolved attendance/quantity discrepancies, and no pending queued emails. The administrator must review outstanding payments and confirm completion; no transactions, registrations or mail are altered.
+- The event lifecycle control remains available for manual status management. Merely changing the lifecycle never activates an existing form or sends mail.
 
 ## Individual event day
 - Before the event, save named attendee rosters in Convivia > Registrations > Attendees. Save complete groups in bulk or manually review them. In Event day, search by contact, individual attendee, character name or registration number.
