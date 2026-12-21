@@ -257,6 +257,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
             $amount=expected_cash($entry,$settings);
             cash_action_form($event_id,$id,0,'record',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)));
         }
+        if (mail_address($entry,$mapping)!=='') printf('<p><a class="button" href="%s">%s</a></p>',esc_url(add_query_arg('entry_id',$id,mail_url($event_id))),esc_html__('Email','convivia'));
         echo '</td></tr>';
     }
     if (!$entries) echo '<tr><td colspan="5">'.esc_html__('No registrations on this page.','convivia').'</td></tr>';
