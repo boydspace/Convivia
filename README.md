@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.4.0 adds event email communications.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.5.0 adds event-day check-in, walk-ins and attendance export.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -35,6 +35,14 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - History distinguishes accepted by WordPress, failed, skipped, unknown, expired, and cancelled. Accepted is not proof of inbox delivery. Interrupted or failed sends are never automatically retried. Cancel pending emails from history; already-processing messages cannot be recalled.
 - The administrator-only mail ledger retains recipient addresses, subject and status. Pending message bodies are stored until processed or cancelled; expired previews are temporary. This is event-related communication, not a marketing list or consent-management system. Do not use it to send unrelated promotions.
 
+## Event day
+- Open Convivia > Event day, choose an event, and search the roster by name or Gravity Forms entry ID. The tablet-friendly list indicates payment and check-in status; refresh for new registrations or changes.
+- Check in an entire registered party with one click. The guest count is stored at check-in time, with the administrator/volunteer ID and UTC timestamp. Undo preserves the original record. If quantity changes after check-in, undo and check in again. Check-in does not require a completed payment, since door staff may need to admit guests while resolving payment.
+- Walk-ins create an active Gravity Forms entry directly using compatible mapped contact and quantity fields, without running the normal form validation, payment feed, or notifications. This is deliberately an operator-only action; verify any required details or eligibility separately. Record cash and check in after creating the entry. A unique submission token prevents double-creation on repeat clicks. Before retrying an uncertain request, refresh and check the roster.
+- Administrators may assign the WordPress role Convivia Door Volunteer to a separate user. This role can view published/private event rosters by name and ID, record walk-ins, check in/undo arrival, and record cash, but cannot manage forms, send messages, reverse cash or export reports. It can access all published/private Convivia events on the site, not only one selected event. Never share administrator credentials.
+- Administrators can download an attendance CSV including active registrations, payment and check-in information, and unmatched active check-ins. It includes personal data; store securely. The export guards spreadsheet formula-like values.
+- Event day is online-only and is limited to 1,000 active entries. Capacity remains informational; staff are responsible for admission rules. No payment is actually processed by this screen.
+
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
 - A version tag matching the plugin header (e.g. `v0.1.0`) creates a tested ZIP and a draft release.
@@ -45,6 +53,6 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 1. Event settings and configurable Gravity Forms mapping (implemented).
 2. Registration roster, Gravity Forms payment visibility and auditable one-click cash records (implemented).
 3. Notifications, editable templates, filtered and scheduled event reminders (implemented).
-4. Check-in and exports.
+4. Event day, walk-ins, check-in and attendance CSV export (implemented).
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.

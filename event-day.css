@@ -1,0 +1,39 @@
+.convivia-door { max-width: 1400px; }
+.convivia-door-picker { display:flex; gap:8px; align-items:center; margin-bottom:20px; }
+.convivia-door-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin:18px 0; }
+.convivia-door-stats > div { background:#fff; border:1px solid #dcdcde; border-radius:8px; padding:15px; }
+.convivia-door-stats span { display:block; font-size:13px; color:#50575e; }
+.convivia-door-stats strong { display:block; font-size:30px; line-height:1.2; margin-top:8px; }
+.convivia-walkin { background:#fff; border:1px solid #c3c4c7; border-radius:8px; padding:14px; margin:18px 0; }
+.convivia-walkin summary { font-weight:600; cursor:pointer; font-size:15px; }
+.convivia-walkin-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; }
+.convivia-walkin-grid label { display:flex; flex-direction:column; gap:6px; font-weight:600; }
+.convivia-walkin-grid input { width:100%; min-height:40px; }
+.convivia-door-tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:22px 0 10px; }
+.convivia-door-tools label { font-weight:600; }
+#convivia-arrival-search { flex:1; min-width:180px; max-width:420px; min-height:42px; }
+.convivia-door .button { min-height:40px; padding:6px 13px; line-height:25px; white-space:normal; }
+.convivia-door select { min-height:40px; }
+.convivia-arrival-list { display:grid; gap:10px; margin-bottom:24px; }
+.convivia-arrival { display:grid; grid-template-columns:minmax(170px,1.2fr) minmax(170px,1fr) minmax(235px,1.2fr); align-items:center; gap:14px; background:#fff; border:1px solid #dcdcde; border-radius:8px; padding:14px; }
+.convivia-arrival[hidden] { display:none!important; }
+.convivia-arrival-recent { border-color:#2271b1; box-shadow:0 0 0 2px #2271b1; }
+.convivia-arrival-name h3 { font-size:17px; margin:0 0 4px; overflow-wrap:anywhere; }
+.convivia-arrival-name span { color:#50575e; }
+.convivia-arrival-status { display:flex; gap:6px; flex-wrap:wrap; }
+.convivia-pill { display:inline-block; font-size:12px; padding:5px 9px; border-radius:12px; font-weight:600; }
+.convivia-pill.good { background:#dff4e4; color:#176c32; }
+.convivia-pill.warn { background:#fff1cf; color:#704900; }
+.convivia-pill.neutral { background:#f0f0f1; color:#3c434a; }
+.convivia-arrival-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:7px; }
+.convivia-arrival-actions form { margin:0; }
+@media(max-width:1000px) {
+  .convivia-arrival { grid-template-columns:1fr 1fr; }
+  .convivia-arrival-actions { grid-column:1 / -1; justify-content:flex-start; }
+}
+@media(max-width:600px) {
+  .convivia-arrival { grid-template-columns:1fr; }
+  .convivia-door-tools { align-items:stretch; }
+  .convivia-door-tools label { width:100%; }
+  .convivia-arrival-actions .button { width:100%; }
+}

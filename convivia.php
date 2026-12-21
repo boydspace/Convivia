@@ -3,7 +3,7 @@
  * Plugin Name: Convivia
  * Plugin URI: https://github.com/boydspace/Convivia
  * Description: Parish event and registration management.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author: Andrew Boyd
@@ -15,12 +15,13 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/github-updates.php';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const EVENT_TYPE = 'convivia_event';
 
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/registrations.php';
 require_once __DIR__ . '/communications.php';
+require_once __DIR__ . '/event-day.php';
 
 add_action('init', function () {
     // Private WordPress posts provide the initial event data model.
@@ -63,8 +64,8 @@ add_action('admin_menu', function () {
     );
     add_submenu_page('convivia', __('Dashboard', 'convivia'),
         __('Dashboard', 'convivia'), 'manage_options', 'convivia',
-        __NAMESPACE__ . '\\dashboard');
-});
+        __NAMESPACE__ . '\\dashboard', 0);
+}, 9); // Register Dashboard before WordPress adds the Events post-type submenu at priority 10.
 
 function dashboard(): void {
     if (!current_user_can('manage_options')) {
@@ -87,7 +88,7 @@ function dashboard(): void {
         <div class="card">
             <h2><?php echo esc_html__('Integration status', 'convivia'); ?></h2>
             <p><?php echo esc_html(class_exists('GFAPI') ? __('Gravity Forms is available.', 'convivia') : __('Gravity Forms is not active.', 'convivia')); ?></p>
-            <p><?php echo esc_html__('Connect a registration form to manage guests, payment status, cash records, and event email. Existing form and payment settings are unchanged.', 'convivia'); ?></p>
+            <p><?php echo esc_html__('Connect a registration form to manage guests, payments, email, and event-day check-in. Existing form and payment settings are unchanged.', 'convivia'); ?></p>
             <p><?php echo esc_html(sprintf(__('Convivia version %s', 'convivia'), VERSION)); ?></p>
         </div>
     </div>
