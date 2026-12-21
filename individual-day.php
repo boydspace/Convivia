@@ -104,11 +104,11 @@ function individual_party_allowed(array $settings,array $people): bool {
 }
 
 function individual_action(int $event,int $entry,int $slot,array $person,?array $row,string $operation): void {
-    echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+    echo '<form method="post" action="'.esc_url(door_form_url()).'" class="cv-door-action">';
     foreach (['action'=>'convivia_individual_arrival','event_id'=>$event,'entry_id'=>$entry,'slot'=>$slot,'fingerprint'=>$person['fingerprint'],
         'record_id'=>(int)($row['id']??0),'revision'=>(int)($row['revision']??0),'operation'=>$operation] as $key=>$value)
         printf('<input type="hidden" name="%s" value="%s">',esc_attr($key),esc_attr($value));
-    wp_nonce_field('convivia_individual_'.$event.'_'.$entry);
+    door_form_nonce('convivia_individual_'.$event.'_'.$entry);
     printf('<button class="button %s">%s</button></form>',$operation==='check'?'button-primary':'',$operation==='check'?'Check in':'Undo');
 }
 function individual_panel(int $event,array $entry,array $settings,?array $row,array $people,bool $confirmed=true): void {
@@ -124,7 +124,7 @@ function individual_panel(int $event,array $entry,array $settings,?array $row,ar
     if (!$people) {
         if (individual_names_expected($settings)) {
             echo '<div class="cv-individual-list"><p class="convivia-pill warn">Attendee names need review before check-in.</p>';
-            if (current_user_can('manage_options')) printf('<p><a class="button" href="%s">Review attendee details</a></p>',esc_url(party_url($event,$id)));
+            if (door_admin_access()) printf('<p><a class="button" href="%s">Review attendee details</a></p>',esc_url(party_url($event,$id)));
             else echo '<p>Ask the event organizer to review this registration.</p>';
             echo '</div>';
         }
@@ -147,7 +147,8 @@ add_action('admin_post_convivia_individual_arrival',function(){
     if (!door_access()) wp_die('Access denied.','',['response'=>403]);
     $event=absint(door_post('event_id'));$id=absint(door_post('entry_id'));$slot=absint(door_post('slot'));
     $record_id=absint(door_post('record_id'));$revision=absint(door_post('revision'));$operation=door_post('operation');
-    check_admin_referer('convivia_individual_'.$event.'_'.$id);
+    if (door_front_active() && $event!==door_front_event_id()) wp_die('Access denied.','',['response'=>403]);
+    door_verify_nonce('convivia_individual_'.$event.'_'.$id);
     $context=door_context($event);
     if (!$context) door_redirect($event,'error');
     [$settings,,$cash]=$context;$form=(int)$settings['form_id'];$entry=\GFAPI::get_entry($id);
@@ -160,7 +161,7 @@ add_action('admin_post_convivia_individual_arrival',function(){
     if ((int)($row['id']??0)!==$record_id || (int)($row['revision']??0)!==$revision || !isset($people[$slot])
         || !hash_equals($people[$slot]['fingerprint'],door_post('fingerprint'))
         || in_array(door_check_state($entry,$settings,$row,$event),['changed','conflict'],true)) door_redirect($event,'error',$id);
-    $user=get_current_user_id();$now=current_time('mysql',true);
+    $user=door_actor();$now=current_time('mysql',true);
     $p=individual_change($row,$people,$slot,$operation,$user,$now);
     if (!$p || !individual_write($event,$form,$id,$qty,$row,$p,$user,$now)) door_redirect($event,'error',$id);
     door_redirect($event,$operation==='check'?'individual-checked':'individual-undone',$id);

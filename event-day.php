@@ -7,11 +7,24 @@ const DOOR_CAP = 'convivia_check_in';
 const DOOR_ROLE = 'convivia_door';
 
 function door_access(): bool {
-    return current_user_can('manage_options') || current_user_can(DOOR_CAP);
+    return door_front_active() || current_user_can('manage_options') || current_user_can(DOOR_CAP);
 }
 function door_event(int $id): ?\WP_Post {
     $event=roster_event($id);
+    if (door_front_active()) return $id===door_front_event_id()?$event:null;
     return $event && (current_user_can('manage_options') || in_array($event->post_status,['publish','private'],true)) ? $event : null;
+}
+function door_admin_access(): bool { return !door_front_active() && current_user_can('manage_options'); }
+function door_actor(): int { return door_front_active()?0:get_current_user_id(); }
+function door_actor_label(int $id): string { return $id?'#'.$id:'Volunteer access'; }
+function door_form_url(): string { return door_front_active()?door_front_url(door_front_event_id()):admin_url('admin-post.php'); }
+function door_form_nonce(string $action): void {
+    if (door_front_active()) printf('<input type="hidden" name="cv_door_csrf" value="%s">',esc_attr(door_front_csrf($action)));
+    else wp_nonce_field($action);
+}
+function door_verify_nonce(string $action): void {
+    if (!door_front_active()) {check_admin_referer($action);return;}
+    if (!hash_equals(door_front_csrf($action),door_post('cv_door_csrf'))) wp_die('Invalid check-in session.','',['response'=>403]);
 }
 add_action('admin_init',function() {
     if (current_user_can('manage_options') && !get_role(DOOR_ROLE)) add_role(DOOR_ROLE,__('Convivia Door Volunteer','convivia'),['read'=>true,DOOR_CAP=>true]);
@@ -167,15 +180,24 @@ function walkin_entry(array $input,array $settings,array $mapping,string $curren
     return $entry;
 }
 function door_url(int $event_id=0): string {
+    if (door_front_active()) return door_front_url(door_front_event_id());
     return add_query_arg(['page'=>'convivia-event-day','event_id'=>$event_id],admin_url('admin.php'));
 }
 function door_post(string $key): string {
     return is_string($_POST[$key]??null)?wp_unslash($_POST[$key]):'';
 }
 function door_redirect(int $event_id,string $notice,int $entry_id=0): void {
+    if (($_SERVER['HTTP_X_CONVIVIA_AJAX']??'')==='1' && door_access() && door_event($event_id)) {
+        ob_start();door_workspace($event_id);$html=ob_get_clean();
+        wp_send_json(['ok'=>!in_array($notice,['error','walkin-error','walkin-roster-review'],true),'message'=>door_notice_text($notice),'html'=>$html,'entry_id'=>$entry_id]);
+    }
     $url=add_query_arg('door_notice',$notice,door_url($event_id));
     if ($entry_id) $url.='#convivia-arrival-'.$entry_id;
     wp_safe_redirect($url); exit;
+}
+function door_notice_text(string $notice): string {
+    return ['checked'=>'Party checked in.','undone'=>'Check-in reversed.','cash'=>'Offline payment recorded.','walkin'=>'Walk-in registered. Review payment and check in the party.',
+        'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.','walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.','individual-checked'=>'Attendee checked in.','individual-undone'=>'Attendee check-in reversed.','walkin-roster-review'=>'Walk-in registered, but the individual roster needs review.'][$notice]??'';
 }
 add_action('admin_menu',function(){
     if (current_user_can('manage_options')) add_submenu_page('convivia',__('Event day','convivia'),__('Event day','convivia'),'manage_options','convivia-event-day',__NAMESPACE__.'\\door_screen');
@@ -197,29 +219,33 @@ function door_screen(): void {
     foreach (roster_events() as $event) if (door_event($event->ID)) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">'.esc_html__('Open event','convivia').'</button></form>';
     if (!$event_id || !door_event($event_id)){echo '</div>';return;}
-    $notices=['checked'=>'Party checked in.','undone'=>'Check-in reversed.','cash'=>'Offline payment recorded.','walkin'=>'Walk-in registered. Review payment and check in the party.',
-        'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.',
-        'walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.','individual-checked'=>'Attendee checked in.','individual-undone'=>'Attendee check-in reversed.','walkin-roster-review'=>'Walk-in registered, but the individual roster needs review.'];
     $notice=is_string($_GET['door_notice']??null)?$_GET['door_notice']:'';
-    if (isset($notices[$notice]) && in_array($notice,['error','walkin-error'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
-    else if(isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['error','walkin-error'],true)?'warning':'success',esc_html__($notices[$notice],'convivia'));
+    if (door_notice_text($notice)!=='' && in_array($notice,['error','walkin-error'],true)) admin_error_dialog(door_notice_text($notice));
+    else if(door_notice_text($notice)!=='') printf('<div class="notice notice-success"><p>%s</p></div>',esc_html(door_notice_text($notice)));
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
+    if (door_admin_access()) door_front_admin_panel($event_id);
+    door_workspace($event_id);echo '</div>';
+}
+
+function door_workspace(int $event_id): void {
+    echo '<div id="convivia-door-workspace">';
+    if (!door_access() || !door_event($event_id)) {echo '<p>Check-in unavailable.</p></div>';return;}
     $context=door_context($event_id);
     if (!$context) {
         echo '<p>'.esc_html__('This event needs an available, dedicated Gravity Forms registration form, valid field mappings, and available ledgers.','convivia').'</p>';
-        if (current_user_can('manage_options') && ensure_door_tables()) render_door_history($event_id);
+        if (door_admin_access() && ensure_door_tables()) render_door_history($event_id);
         echo '</div>';return;
     }
     [$settings,$form,$cash]=$context; $form_id=(int)$settings['form_id'];
     $entries=mail_entries($form_id); $rows=door_active_rows($form_id,$event_id);
     if ($entries===null || $rows===null) {
         echo '<p>'.esc_html__('Roster could not be verified or exceeds 1,000 entries. No roster actions are enabled.','convivia').'</p>';
-        if (current_user_can('manage_options')) render_door_history($event_id);
+        if (door_admin_access()) render_door_history($event_id);
         echo '</div>';return;
     }
     $directory=individual_directory($event_id,$entries,$settings);
     if ($directory===null) {echo '<p>Individual roster unavailable. Refresh before managing attendance.</p></div>';return;}
-    if (isset($_GET['print']) && $_GET['print']==='1' && current_user_can('manage_options')) {
+    if (isset($_GET['print']) && $_GET['print']==='1' && door_admin_access()) {
         individual_print($event_id,$entries,$settings,$rows,$cash,$directory);echo '</div>';return;
     }
     $totals=door_summary($entries,$settings,$rows,$cash,$event_id);
@@ -232,12 +258,12 @@ function door_screen(): void {
     echo '</div>';
     if ($totals['unknown'] || $totals['changed'] || $totals['unmatched'])
         printf('<div class="notice notice-warning"><p>%s</p></div>',esc_html(sprintf(__('Review needed: %d invalid quantities, %d changed checked-in quantities, %d check-ins no longer in the active roster. Attendance includes all active check-in records.','convivia'),$totals['unknown'],$totals['changed'],$totals['unmatched'])));
-    render_walkin($event_id,$settings,$form);
-    if (current_user_can('manage_options')) {
+    if (!door_front_active()) render_walkin($event_id,$settings,$form);
+    if (door_admin_access()) {
         $url=wp_nonce_url(add_query_arg(['action'=>'convivia_door_export','event_id'=>$event_id],admin_url('admin-post.php')),'convivia_door_export_'.$event_id);
         printf('<p><a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a></p>',esc_url($url),esc_html__('Export attendance CSV','convivia'),esc_url(roster_url($event_id)),esc_html__('Registration management','convivia'),esc_url(add_query_arg('print','1',door_url($event_id))),esc_html__('Printable attendee and character roster','convivia'));
     }
-    echo '<div class="convivia-door-tools"><label for="convivia-arrival-search">'.esc_html__('Find an attendee','convivia').'</label><input id="convivia-arrival-search" type="search" autocomplete="off" placeholder="'.esc_attr__('Name or entry number','convivia').'"><label for="convivia-arrival-filter" class="screen-reader-text">'.esc_html__('Filter arrivals','convivia').'</label><select id="convivia-arrival-filter"><option value="all">'.esc_html__('All registrations','convivia').'</option><option value="waiting">'.esc_html__('Not checked in','convivia').'</option><option value="checked">'.esc_html__('Checked in','convivia').'</option><option value="review">'.esc_html__('Review payment or attendance','convivia').'</option></select><a class="button" href="'.esc_url(door_url($event_id)).'">'.esc_html__('Refresh','convivia').'</a></div>';
+    echo '<div class="convivia-door-tools"><label for="convivia-arrival-search">'.esc_html__('Find an attendee','convivia').'</label><input id="convivia-arrival-search" type="search" autocomplete="off" placeholder="'.esc_attr__('Name or entry number','convivia').'"><label for="convivia-arrival-filter" class="screen-reader-text">'.esc_html__('Filter arrivals','convivia').'</label><select id="convivia-arrival-filter"><option value="all">'.esc_html__('All registrations','convivia').'</option><option value="waiting">'.esc_html__('Not checked in','convivia').'</option><option value="checked">'.esc_html__('Checked in','convivia').'</option><option value="review">'.esc_html__('Review payment or attendance','convivia').'</option></select><a class="button cv-door-refresh" href="'.esc_url(door_url($event_id)).'">'.esc_html__('Refresh','convivia').'</a></div>';
     echo '<p id="convivia-arrival-count" aria-live="polite"></p><div class="convivia-arrival-list">';
     $payment_labels=['cash'=>'Offline paid','online'=>'Paid online','unpaid'=>'Payment not confirmed','refunded'=>'Refunded','review'=>'Review payment','conflict'=>'Payment conflict'];
     $check_labels=['waiting'=>'Not checked in','checked'=>'Checked in','partial'=>'Partially checked in','changed'=>'Guest count changed','conflict'=>'Check-in conflict'];
@@ -260,7 +286,7 @@ function door_screen(): void {
         if (individual_party_allowed($settings,$people) && door_can_check($entry,$settings,$check,$record,$event_id)) door_action($event_id,$id,0,'check',$qty,__('Check in party','convivia'),true);
         if ($check && ($check['mode']??'party')==='party' && (int)$check['event_id']===$event_id && (int)$check['form_id']===$form_id)
             door_action($event_id,$id,(int)$check['id'],'undo',0,__('Undo check-in','convivia'),false);
-        if (!advance_policy($settings) && cash_allowed($entry,$settings,$record)) {
+        if (!door_front_active() && !advance_policy($settings) && cash_allowed($entry,$settings,$record)) {
             $amount=expected_cash($entry,$settings);
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)),false);
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),false,'check');
@@ -269,16 +295,16 @@ function door_screen(): void {
     }
     if (!$entries) echo '<p>'.esc_html__('No registrations yet.','convivia').'</p>';
     echo '</div>';
-    if (current_user_can('manage_options')) render_door_history($event_id);
+    if (door_admin_access()) render_door_history($event_id);
     echo '</div>';
 }
 function door_action(int $event_id,int $entry_id,int $record_id,string $operation,int $amount,string $label,bool $primary,string $method='cash'): void {
-    echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+    echo '<form method="post" action="'.esc_url(door_form_url()).'" class="cv-door-action">';
     foreach (['action'=>'convivia_door_action','event_id'=>$event_id,'entry_id'=>$entry_id,'record_id'=>$record_id,'operation'=>$operation,'amount'=>$amount] as $key=>$value)
         printf('<input type="hidden" name="%s" value="%s">',esc_attr($key),esc_attr($value));
     printf('<input type="hidden" name="method" value="%s">',esc_attr($method));
     if ($operation==='cash' && $method==='check') printf('<input type="text" name="reference" maxlength="30" placeholder="%s" aria-label="%s">',esc_attr__('Check number (optional)','convivia'),esc_attr__('Check number','convivia'));
-    wp_nonce_field("convivia_door_{$event_id}_{$entry_id}_{$record_id}_{$operation}");
+    door_form_nonce("convivia_door_{$event_id}_{$entry_id}_{$record_id}_{$operation}");
     printf('<button class="button%s">%s</button></form>',$primary?' button-primary':'',esc_html($label));
 }
 
@@ -333,7 +359,8 @@ add_action('admin_post_convivia_door_action',function(){
     $event_id=absint(door_post('event_id')); $id=absint(door_post('entry_id')); $record_id=absint(door_post('record_id'));
     $amount=absint(door_post('amount')); $op=door_post('operation');
     if (!$id || !in_array($op,['check','undo','cash'],true)) door_redirect($event_id,'error');
-    check_admin_referer("convivia_door_{$event_id}_{$id}_{$record_id}_{$op}");
+    if (door_front_active() && ($event_id!==door_front_event_id() || !in_array($op,['check','undo'],true))) wp_die('Access denied.','',['response'=>403]);
+    door_verify_nonce("convivia_door_{$event_id}_{$id}_{$record_id}_{$op}");
     $context=door_context($event_id);
     if (!$context) door_redirect($event_id,'error');
     [$settings,$form,$cash]=$context; $form_id=(int)$settings['form_id'];
@@ -341,7 +368,7 @@ add_action('admin_post_convivia_door_action',function(){
     if (!is_array($entry) || (int)$entry['form_id']!==$form_id || ($entry['status']??'')!=='active') door_redirect($event_id,'error');
     $rows=door_active_rows($form_id,$event_id);
     if ($rows===null) door_redirect($event_id,'error');
-    $row=$rows[$id]??null; $now=current_time('mysql',true); $user=get_current_user_id();
+    $row=$rows[$id]??null; $now=current_time('mysql',true); $user=door_actor();
     global $wpdb; [$table]=door_tables();
     if ($op==='check') {
         $directory=individual_directory($event_id,[$entry],$settings);
@@ -410,18 +437,18 @@ function render_door_history(int $event_id): void {
     foreach (['Form / entry','Guests','Check-in UTC / user ID','Undo UTC / user ID','Action'] as $label) echo '<th>'.esc_html__($label,'convivia').'</th>';
     echo '</tr></thead><tbody>';
     foreach ($rows as $row) {
-        printf('<tr><td>%d / #%d</td><td>%d</td><td>%s / #%d</td><td>%s</td><td>',(int)$row['form_id'],(int)$row['entry_id'],(int)$row['guests'],
-            esc_html($row['checked_at']),(int)$row['checked_by'],esc_html($row['undone_at']?$row['undone_at'].' / #'.$row['undone_by']:''));
+        printf('<tr><td>%d / #%d</td><td>%d</td><td>%s / %s</td><td>%s</td><td>',(int)$row['form_id'],(int)$row['entry_id'],(int)$row['guests'],
+            esc_html($row['checked_at']),esc_html(door_actor_label((int)$row['checked_by'])),esc_html($row['undone_at']?$row['undone_at'].' / '.door_actor_label((int)$row['undone_by']):''));
         if (($row['mode']??'party')==='individual') {
             $p=individual_payload($row);
             if ($p) {
                 echo '<details><summary>Individual activity</summary><ul>';
-                foreach ($p['history'] as $item) printf('<li>%s / %s / %s / #%d</li>',esc_html($item['name']??''),esc_html($item['operation']??''),esc_html($item['at']??''),(int)($item['by']??0));
+                foreach ($p['history'] as $item) printf('<li>%s / %s / %s / %s</li>',esc_html($item['name']??''),esc_html($item['operation']??''),esc_html($item['at']??''),esc_html(door_actor_label((int)($item['by']??0))));
                 echo '</ul></details>';
             }
         }
         if ($row['active_entry']!==null) {
-            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_door_undo_record">';
+            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'" class="cv-door-action"><input type="hidden" name="action" value="convivia_door_undo_record">';
             printf('<input type="hidden" name="event_id" value="%d"><input type="hidden" name="record_id" value="%d">',$event_id,$row['id']);
             printf('<input type="hidden" name="revision" value="%d">',(int)$row['revision']);
             wp_nonce_field('convivia_door_undo_record_'.$event_id.'_'.$row['id']);

@@ -1,4 +1,32 @@
 .convivia-door { max-width: 1400px; }
+.cv-door-live{min-height:24px;padding:8px 12px;margin:10px 0;box-sizing:border-box;border-radius:8px;color:#176c32;font-weight:600;position:sticky;top:32px;z-index:3;background:#e4f4e8}
+.cv-door-live:empty{background:transparent}
+.cv-door-live.is-error{color:#892021;background:#fde8e8}
+.convivia-door .button{touch-action:manipulation}
+.convivia-door button:disabled{opacity:.55;cursor:wait}
+.cv-door-portal-admin .cv-door-code{font-size:19px;letter-spacing:.05em;overflow-wrap:anywhere}
+.cv-door-front{margin:0;background:#f3f5f7;color:#17212b;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:16px;line-height:1.45}
+.cv-door-front .convivia-door{max-width:1100px;margin:auto;padding:20px 24px 40px;box-sizing:border-box}
+.cv-door-front-header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #dce1e5;padding-bottom:14px}
+.cv-door-front-header h1{font-size:28px;margin:0}.cv-door-front-header p{margin:4px 0 0;font-weight:600;color:#50575e}
+.cv-door-front .button{font:inherit;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid #64758a;border-radius:8px;background:#fff;color:#17212b;padding:10px 17px;min-height:48px;box-sizing:border-box;cursor:pointer;font-weight:600}
+.cv-door-front .button-primary{background:#175ca6;border-color:#175ca6;color:#fff}
+.cv-door-front input,.cv-door-front select{font:inherit;border:1px solid #a7b0bc;border-radius:8px;padding:10px;box-sizing:border-box;background:#fff;min-height:48px}
+.cv-door-front .cv-door-live{top:0}.cv-door-front .convivia-pill{font-size:13px}
+.cv-door-login{max-width:460px;margin:32px auto;background:#fff;border:1px solid #dce1e5;border-radius:12px;padding:24px}
+.cv-door-login h2{margin-top:0}.cv-door-login form{display:grid;gap:12px}.cv-door-login label{font-weight:600}.cv-door-message{padding:12px;background:#fff1cf;border-radius:8px}
+.cv-door-front .convivia-arrival-name h3{font-size:19px}.cv-door-front .cv-individual-row{font-size:17px}
+.cv-door-front .cv-individual-row .button{min-width:110px}
+@media (pointer:coarse),(max-width:1024px){
+  .convivia-door .button,.convivia-door select,#convivia-arrival-search{min-height:48px;font-size:16px}
+  .convivia-door .cv-individual-row{padding:13px 0;gap:10px;font-size:16px}
+  .convivia-door .cv-individual-row .button{min-width:104px}
+  .convivia-door-tools{gap:10px}.convivia-door-stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+  .convivia-door-stats>div{padding:11px}.convivia-door-stats strong{font-size:25px}
+}
+@media(max-width:782px){.cv-door-live{top:46px}.cv-door-front .cv-door-live{top:0}.cv-door-front .convivia-door{padding:14px}}
+@media(max-width:600px){.cv-door-front-header h1{font-size:22px}.cv-door-front .convivia-arrival{padding:12px}.cv-door-front .cv-individual-row .button{width:100%}.convivia-door-tools #convivia-arrival-search{min-width:0;width:100%;max-width:none;flex-basis:100%}.cv-door-live{font-size:14px}}
+@media print{.cv-door-live,.cv-door-portal-admin{display:none!important}}
 .convivia-door-picker { display:flex; gap:8px; align-items:center; margin-bottom:20px; }
 .convivia-door-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin:18px 0; }
 .convivia-door-stats > div { background:#fff; border:1px solid #dcdcde; border-radius:8px; padding:15px; }
@@ -39,3 +67,11 @@
 }
 
 .cv-individual-list{grid-column:1/-1;border-top:1px solid #dcdcde;padding-top:10px}.cv-individual-list h4{margin:0 0 8px}.cv-individual-row{display:grid;grid-template-columns:minmax(140px,1fr) auto auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eee}.cv-individual-row small{display:block;color:#50575e;margin-top:4px}.cv-individual-row form{margin:0}.cv-print-roster table{margin-top:14px}.cv-print-roster td{padding:10px}@media(max-width:600px){.cv-individual-row{grid-template-columns:1fr auto}.cv-individual-row form{grid-column:1/-1}}@media print{#adminmenumain,#wpadminbar,#wpfooter,.convivia-door-picker,.cv-no-print,.convivia-door>h1,.convivia-door>h2,.notice{display:none!important}#wpcontent,#wpbody-content{margin:0!important;padding:0!important}.cv-print-roster{color:#000}.cv-print-roster table{border-collapse:collapse;width:100%}.cv-print-roster td,.cv-print-roster th{border:1px solid #aaa;padding:7px}tr{break-inside:avoid}}
+.cv-door-front .screen-reader-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cv-door-front .convivia-door .button,.cv-door-front .convivia-door select,.cv-door-front #convivia-arrival-search{min-height:48px}
+@media (pointer:coarse),(max-width:1024px){
+  .convivia-door .button,.convivia-door select,.convivia-door #convivia-arrival-search{min-height:48px;font-size:16px}
+  .convivia-door .cv-individual-row{padding:13px 0;gap:10px}
+  .convivia-door-stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+  .convivia-door-stats>div{padding:11px}.convivia-door-stats strong{font-size:25px}
+}
