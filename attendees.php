@@ -8,6 +8,18 @@ const PARTY_LIMIT=100;
 function party_table(): string {
     global $wpdb; return $wpdb->prefix.'convivia_parties';
 }
+/** SHOW INDEX does not accept ORDER BY; normalize its composite-key rows in PHP. */
+function party_index_valid($index): bool {
+    if (!is_array($index) || count($index)!==3) return false;
+    $parts=[];
+    foreach ($index as $part) {
+        $seq=(int)($part['Seq_in_index']??0);
+        if ($seq<1 || $seq>3 || isset($parts[$seq]) || (int)($part['Non_unique']??1)!==0) return false;
+        $parts[$seq]=$part['Column_name']??'';
+    }
+    ksort($parts);
+    return $parts===[1=>'event_id',2=>'form_id',3=>'entry_id'];
+}
 function ensure_party_table(): bool {
     if (get_option('convivia_party_schema')===PARTY_SCHEMA) return true;
     global $wpdb;
@@ -27,9 +39,8 @@ function ensure_party_table(): bool {
         KEY event_id (event_id)
     ) $charset;");
     if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$wpdb->esc_like($table)))!==$table) return false;
-    $index=$wpdb->get_results("SHOW INDEX FROM $table WHERE Key_name='registration' ORDER BY Seq_in_index",ARRAY_A);
-    if (!is_array($index) || count($index)!==3 || array_column($index,'Column_name')!==['event_id','form_id','entry_id']) return false;
-    foreach ($index as $part) if ((int)($part['Non_unique']??1)!==0) return false;
+    $index=$wpdb->get_results("SHOW INDEX FROM $table WHERE Key_name='registration'",ARRAY_A);
+    if ($wpdb->last_error || !party_index_valid($index)) return false;
     update_option('convivia_party_schema',PARTY_SCHEMA,false); return true;
 }
 function party_fields(): array {
@@ -143,16 +154,21 @@ function party_display(array $entry,array $settings,?array $record): array {
     if (!validate_party($rows,$qty)) return ['state'=>'invalid_saved','rows'=>[],'quantity'=>$qty,'revision'=>(int)$record['revision']];
     return ['state'=>'saved','rows'=>$rows,'quantity'=>$qty,'revision'=>(int)$record['revision']];
 }
-function party_context(int $event_id): ?array {
-    if (!roster_event($event_id) || !class_exists('\GFAPI') || !ensure_party_table()) return null;
+function party_context(int $event_id,?string &$error=null): ?array {
+    $error=null;
+    if (!roster_event($event_id)) {$error='Select an available Convivia event.';return null;}
+    if (!class_exists('\GFAPI')) {$error='Gravity Forms is unavailable.';return null;}
+    if (!ensure_party_table()) {$error='Convivia could not initialize its attendee database table. No registration details have been changed. Check the WordPress database or contact support.';return null;}
     $settings=event_settings($event_id); $form_id=(int)$settings['form_id'];
     $form=$form_id?\GFAPI::get_form($form_id):null;
-    if (!is_array($form) || !empty($form['is_trash']) || shared_form($event_id,$form_id) || !roster_mapping_valid($settings,$form)) return null;
+    if (!is_array($form) || !empty($form['is_trash'])) {$error='The event registration form is unavailable or in the trash.';return null;}
+    if (shared_form($event_id,$form_id)) {$error='The registration form is linked to another event. Use a dedicated form.';return null;}
+    if (!roster_mapping_valid($settings,$form)) {$error='The registration contact or quantity field mapping needs review.';return null;}
     $list=$settings['attendee_list_field']??'';
-    if ($list!=='' && !isset(group_list_choices($form)[$list])) return null;
+    if ($list!=='' && !isset(group_list_choices($form)[$list])) {$error='The mapped attendee list field is missing or incompatible.';return null;}
     $choices=gf_field_choices($form);
-    foreach ($settings['attendee_slots']??[] as $slot) {
-        foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) return null;
+    foreach ($settings['attendee_slots']??[] as $index=>$slot) {
+        foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) {$error='Attendee '.($index+1).' field mapping needs review: '.$label.'.';return null;}
     }
     return [$settings,$form];
 }
@@ -170,8 +186,8 @@ function party_notice(string $state): string {
 function attendees_screen(int $event_id): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'));
     echo '<div class="wrap"><h1>'.esc_html__('Attendees','convivia').'</h1><p><a href="'.esc_url(roster_url($event_id)).'">'.esc_html__('Back to registrations','convivia').'</a> / <a href="'.esc_url(dashboard_url($event_id)).'">'.esc_html__('Event overview','convivia').'</a></p>';
-    $context=party_context($event_id);
-    if (!$context) {echo '<p>'.esc_html__('Connect a dedicated form with valid field mappings before managing attendees.','convivia').'</p></div>';return;}
+    $context=party_context($event_id,$error);
+    if (!$context) {echo '<div class="notice notice-warning inline"><p>'.esc_html($error??'Attendee records unavailable.').'</p></div></div>';return;}
     [$settings]=$context; $form_id=(int)$settings['form_id'];
     $entry_id=isset($_GET['entry_id']) && is_scalar($_GET['entry_id'])?absint($_GET['entry_id']):0;
     $saved=party_saved_rows($event_id,$form_id);

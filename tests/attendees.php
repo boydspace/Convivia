@@ -18,6 +18,12 @@ use function Convivia\group_list_choices;
 use function Convivia\offline_reference;
 use function Convivia\offline_method;
 function check($condition,$label){if(!$condition){fwrite(STDERR,"FAIL: $label\n");exit(1);}}
+$index=[['Seq_in_index'=>'3','Column_name'=>'entry_id','Non_unique'=>'0'],['Seq_in_index'=>'1','Column_name'=>'event_id','Non_unique'=>'0'],['Seq_in_index'=>'2','Column_name'=>'form_id','Non_unique'=>'0']];
+check(Convivia\party_index_valid($index),'unordered MySQL composite unique index accepted');
+$bad=$index;$bad[0]['Non_unique']='1';check(!Convivia\party_index_valid($bad),'nonunique index rejected');
+$bad=$index;$bad[0]['Seq_in_index']='1';check(!Convivia\party_index_valid($bad),'duplicate sequence rejected');
+$bad=$index;$bad[0]['Column_name']='wrong';check(!Convivia\party_index_valid($bad),'incorrect index field rejected');
+check(!Convivia\party_index_valid(null) && !Convivia\party_index_valid(array_slice($index,1)),'missing or partial index rejected');
 $form=['fields'=>[(object)['id'=>9,'type'=>'list','enableColumns'=>true,'label'=>'Guests','choices'=>[['text'=>'First name'],['text'=>'Last name'],['text'=>'Email'],['text'=>'Couple code']]],(object)['id'=>10,'type'=>'list','enableColumns'=>true,'choices'=>[['text'=>'First name']]]]];
 check(isset(group_list_choices($form)[9]) && !isset(group_list_choices($form)[10]),'only compatible list fields');
 $rows=[['First name'=>'John','Last name'=>'Smith','Email'=>'john@example.com','Couple code'=>'A'],['First name'=>'Mary','Last name'=>'Smith','Email'=>'mary@example.com','Couple code'=>'a']];
