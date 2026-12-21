@@ -53,4 +53,18 @@ $input=['first'=>'Walk','last'=>'In','email'=>'walk@example.test','quantity'=>'1
 $walk=walkin_entry($input,$generated,$mapping,'USD');
 check($walk['5']==='Walk' && $walk['6']==='In' && $walk['7']==='walk@example.test','walk-in attendee mapping');
 check(walkin_entry(array_replace($input,['quantity'=>'2']),$generated,$mapping,'USD')===null,'generated walk-in uses one named attendee');
+$groupSettings=array_replace($generated,['attendee_slots'=>[['first'=>'5','last'=>'6','email'=>'7'],['first'=>'8','last'=>'9','email'=>'10']]]);
+$group=array_replace($entry,['5'=>'Victor','6'=>'Sterling','7'=>'victor@example.test','8'=>'Eleanor','9'=>'Blackwood','10'=>'eleanor@example.test']);
+$unsaved=Convivia\individual_directory_people([$group],$groupSettings,[]);
+check(count($unsaved[10])===2 && $unsaved[10][1]['name']==='Victor Sterling' && $unsaved[10][2]['name']==='Eleanor Blackwood','submitted group names available before saving');
+$party=Convivia\party_source($group,$groupSettings);
+$saved=[10=>['revision'=>1,'roster'=>json_encode($party['rows'])]];
+$persisted=Convivia\individual_directory_people([$group],$groupSettings,$saved);
+check($persisted===$unsaved,'saving an unchanged submitted roster preserves attendance identity');
+$edited=Convivia\individual_directory_people([array_replace($group,['8'=>'Other'])],$groupSettings,[]);
+check($edited[10][2]['fingerprint']!==$unsaved[10][2]['fingerprint'],'changed submitted attendee changes identity');
+check(Convivia\individual_directory_people([array_replace($group,['8'=>''])],$groupSettings,[])===[],'incomplete submitted names are not guessed');
+check(!Convivia\individual_party_allowed($groupSettings,[])&&!Convivia\individual_party_allowed($groupSettings,$unsaved[10]),'named events never silently fall back to party check-in');
+check(Convivia\individual_party_allowed($settings,[]),'legacy unmapped event retains party mode');
+check(Convivia\individual_directory_people([array_replace($group,['8'=>'Changed'])],$groupSettings,$saved)===$persisted,'saved manual roster remains authoritative');
 echo "Individual attendance tests passed.\n";

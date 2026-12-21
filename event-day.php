@@ -250,14 +250,14 @@ function door_screen(): void {
         $roster_problem=individual_roster_state($check,$people)!=='ready';
         $search=$name.' #'.$id;
         foreach ($people as $person) $search.=' '.$person['name'].' '.$person['character'];
-        $review=$roster_problem || !$confirmed || !in_array($payment,['cash','online'],true) || in_array($state,['changed','conflict'],true) || $qty===null;
+        $review=$roster_problem || !$confirmed || !in_array($payment,['cash','online'],true) || in_array($state,['changed','conflict'],true) || $qty===null || (individual_names_expected($settings)&&count($people)!==$qty);
         printf('<article id="convivia-arrival-%d" class="convivia-arrival" data-search="%s" data-state="%s" data-review="%s"><div class="convivia-arrival-name"><h3>%s</h3><span>#%d  /  %s</span></div><div class="convivia-arrival-status"><span class="convivia-pill %s">%s</span><span class="convivia-pill %s">%s</span></div><div class="convivia-arrival-actions">',
             $id,esc_attr($search),esc_attr($state),$review?'1':'0',esc_html($name?:__('Unnamed registration','convivia')),$id,
             esc_html($qty===null?__('Invalid guest count','convivia'):sprintf(_n('%d guest','%d guests',$qty,'convivia'),$qty)),
             in_array($payment,['cash','online'],true)?'good':'warn',esc_html($payment==='cash'?sprintf(__('%s recorded','convivia'),offline_method_label($record)):__($payment_labels[$payment],'convivia')),
             $state==='checked'?'good':($state==='waiting'?'neutral':'warn'),esc_html__($check_labels[$state],'convivia'));
         if (!$confirmed) echo '<p class="convivia-pill warn">Advance payment not confirmed. Refer to the event organizer.</p>';
-        if (!$people && door_can_check($entry,$settings,$check,$record,$event_id)) door_action($event_id,$id,0,'check',$qty,__('Check in party','convivia'),true);
+        if (individual_party_allowed($settings,$people) && door_can_check($entry,$settings,$check,$record,$event_id)) door_action($event_id,$id,0,'check',$qty,__('Check in party','convivia'),true);
         if ($check && ($check['mode']??'party')==='party' && (int)$check['event_id']===$event_id && (int)$check['form_id']===$form_id)
             door_action($event_id,$id,(int)$check['id'],'undo',0,__('Undo check-in','convivia'),false);
         if (!advance_policy($settings) && cash_allowed($entry,$settings,$record)) {
@@ -265,7 +265,7 @@ function door_screen(): void {
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)),false);
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),false,'check');
         }
-        echo '</div>'; if ($confirmed || $check) individual_panel($event_id,$entry,$settings,$check,$people,$confirmed); echo '</article>';
+        echo '</div>'; individual_panel($event_id,$entry,$settings,$check,$people,$confirmed); echo '</article>';
     }
     if (!$entries) echo '<p>'.esc_html__('No registrations yet.','convivia').'</p>';
     echo '</div>';
@@ -345,7 +345,7 @@ add_action('admin_post_convivia_door_action',function(){
     global $wpdb; [$table]=door_tables();
     if ($op==='check') {
         $directory=individual_directory($event_id,[$entry],$settings);
-        if ($directory===null || !empty($directory[$id])) door_redirect($event_id,'error',$id);
+        if ($directory===null || !individual_party_allowed($settings,$directory[$id]??[])) door_redirect($event_id,'error',$id);
     }
     if ($op==='check' && !$record_id && door_can_check($entry,$settings,$row,$cash[$id]??null,$event_id) && $amount===guest_quantity($entry,$settings['mapping'])) {
         $ok=$wpdb->query($wpdb->prepare("INSERT IGNORE INTO $table (event_id,form_id,entry_id,active_entry,guests,checked_by,checked_at) VALUES (%d,%d,%d,%d,%d,%d,%s)",$event_id,$form_id,$id,$id,$amount,$user,$now));

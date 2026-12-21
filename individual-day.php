@@ -56,22 +56,51 @@ function individual_write(int $event,int $form,int $entry,int $quantity,?array $
     return $wpdb->query($wpdb->prepare("UPDATE $table SET guests=0,individuals=%s,revision=revision+1,active_entry=NULL,undone_by=%d,undone_at=%s",$json,$user,$now).$where)===1;
 }
 
-function individual_directory(int $event,array $entries,array $settings): ?array {
-    if (!ensure_party_table()) return null;
-    $saved=party_saved_rows($event,(int)$settings['form_id']);
-    if ($saved===null) return null;
+/** Check-in can use complete submitted names before an administrator saves the roster. */
+function individual_directory_people(array $entries,array $settings,array $saved,array $roles=[]): array {
     $people=character_people($entries,$settings,$saved);
-    $characters=character_state($event);
     $names=[];
     // Never render the role's private description, instructions or recipient on the door screen.
-    if ($characters) foreach ($characters['roles'] as $role) {
+    foreach ($roles as $role) {
         if (character_assignment_status($role,$people)==='assigned') $names[$role['assignment']['key']]=$role['name'];
     }
+    // A first persisted roster uses revision 1. Using the same identity for an unchanged
+    // submitted roster preserves arrivals when an administrator later saves those details.
+    // Never substitute imported data over a saved (possibly stale or edited) roster.
+    $imported=[];
+    foreach ($entries as $entry) {
+        $id=(int)($entry['id']??0);
+        if (!$id || isset($saved[$id])) continue;
+        $party=party_source($entry,$settings);
+        if ($party['state']!=='imported') continue;
+        $valid=validate_party($party['rows'],$party['quantity']);
+        if (!$valid || $valid['missing'] || $valid['invalid_pairs']) continue;
+        foreach ($valid['rows'] as $person) if ($person['first']===''||$person['last']==='') continue 2;
+        $json=json_encode($valid['rows']);
+        if (is_string($json)) $imported[$id]=['roster'=>$json,'revision'=>1];
+    }
+    $people+=character_people($entries,$settings,$imported);
     $by_entry=[];
     foreach ($people as $key=>$person) {
         $by_entry[$person['entry']][$person['slot']]=['name'=>$person['name'],'fingerprint'=>$person['fingerprint'],'character'=>$names[$key]??''];
     }
     return $by_entry;
+}
+
+function individual_directory(int $event,array $entries,array $settings): ?array {
+    if (!ensure_party_table()) return null;
+    $saved=party_saved_rows($event,(int)$settings['form_id']);
+    if ($saved===null) return null;
+    $characters=character_state($event);
+    return individual_directory_people($entries,$settings,$saved,$characters['roles']??[]);
+}
+
+function individual_names_expected(array $settings): bool {
+    return !empty($settings['attendee_slots'])||!empty($settings['attendee_list_field']);
+}
+
+function individual_party_allowed(array $settings,array $people): bool {
+    return !$people&&!individual_names_expected($settings);
 }
 
 function individual_action(int $event,int $entry,int $slot,array $person,?array $row,string $operation): void {
@@ -92,7 +121,15 @@ function individual_panel(int $event,array $entry,array $settings,?array $row,ar
     if (in_array($state,['changed','conflict'],true) || individual_roster_state($row,$people)!=='ready') {
         echo '<div class="cv-individual-list"><p class="convivia-pill warn">Attendance requires review: the saved roster or quantity changed. An administrator can reverse the whole record in check-in history before checking current attendees in.</p></div>';return;
     }
-    if (!$people) return;
+    if (!$people) {
+        if (individual_names_expected($settings)) {
+            echo '<div class="cv-individual-list"><p class="convivia-pill warn">Attendee names need review before check-in.</p>';
+            if (current_user_can('manage_options')) printf('<p><a class="button" href="%s">Review attendee details</a></p>',esc_url(party_url($event,$id)));
+            else echo '<p>Ask the event organizer to review this registration.</p>';
+            echo '</div>';
+        }
+        return;
+    }
     $active=individual_payload($row)['active'];
     echo '<div class="cv-individual-list"><h4>Individual attendees</h4>';
     foreach ($people as $slot=>$person) {
@@ -102,7 +139,7 @@ function individual_panel(int $event,array $entry,array $settings,?array $row,ar
         if ($confirmed || $checked) individual_action($event,$id,(int)$slot,$person,$row,$checked?'undo':'check');
         echo '</div>';
     }
-    if (count($people)<$qty) printf('<p class="description">%d attendee(s) still need saved names before individual check-in.</p>',$qty-count($people));
+    if (count($people)<$qty) printf('<p class="description">%d attendee(s) still need names before individual check-in.</p>',$qty-count($people));
     echo '</div>';
 }
 
