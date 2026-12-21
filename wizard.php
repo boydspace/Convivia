@@ -630,6 +630,7 @@ function wizard_event_panel(int $id,array $settings): void {
             echo '<button class="button">Save payment policy</button></form>';
         } else echo '<p>Close registration before editing the payment policy.</p>';
         echo '</div>';
+        if (advance_policy($settings)) printf('<p><a class="button" href="%s">Configure registration emails and reminders</a></p>',esc_url(mail_url($id)));
     }
     if (!$active && empty($settings['generated_require_email'])) {
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_upgrade_draft"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';

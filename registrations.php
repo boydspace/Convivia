@@ -291,14 +291,18 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         ['offset'=>($page-1)*ROSTER_PAGE_SIZE,'page_size'=>ROSTER_PAGE_SIZE],$total);
     if (!is_array($entries)) { echo '<p>' . esc_html__('Could not load entries. Please try again.','convivia') . '</p>'; return; }
     $sourceTotal=$total;
-    $filter=advance_policy($settings) && ($_GET['payment_view']??'')==='outstanding';
+    $filter=advance_policy($settings) && in_array($_GET['payment_view']??'',['confirmed','outstanding','review'],true)?$_GET['payment_view']:'';
     if (advance_policy($settings)) {
         echo '<p><strong>Advance payment required.</strong> '.esc_html(wizard_policy_text($settings)).'</p>';
-        printf('<p><a class="button%s" href="%s">All registrations</a> <a class="button%s" href="%s">Outstanding payments</a> <a class="button" href="%s">Released / trashed entries</a></p>',$filter?'':' button-primary',esc_url(roster_url($event_id)),$filter?' button-primary':'',esc_url(add_query_arg('payment_view','outstanding',roster_url($event_id))),esc_url(add_query_arg(['page'=>'gf_entries','id'=>$form_id,'filter'=>'trash'],admin_url('admin.php'))));
+        echo '<p>';
+        foreach ([''=>'All registrations','confirmed'=>'Confirmed / paid','outstanding'=>'Awaiting payment','review'=>'Payment needs review'] as $view=>$label)
+            printf('<a class="button%s" href="%s">%s</a> ', $filter===$view?' button-primary':'',esc_url($view===''?roster_url($event_id):add_query_arg('payment_view',$view,roster_url($event_id))),esc_html($label));
+        printf('<a class="button" href="%s">Released / trashed entries</a></p><p><a class="button" href="%s">Registration emails and payment reminders</a></p>',esc_url(add_query_arg(['page'=>'gf_entries','id'=>$form_id,'filter'=>'trash'],admin_url('admin.php'))),esc_url(add_query_arg('template','payment',mail_url($event_id))));
         if ($filter) {
             $all=mail_entries($form_id);
             if ($all===null) {echo '<p>Outstanding payment list unavailable. Refresh and try again.</p>';return;}
-            $outstanding=array_values(array_filter($all,static fn($entry)=>reservation_state($entry,$settings,$cash[$entry['id']]??null,$event_id)!=='confirmed'));
+            $wanted=['confirmed'=>'confirmed','outstanding'=>'awaiting','review'=>'review'][$filter];
+            $outstanding=array_values(array_filter($all,static fn($entry)=>reservation_state($entry,$settings,$cash[$entry['id']]??null,$event_id)===$wanted));
             $outstanding=array_reverse($outstanding);$total=count($outstanding);
             $entries=array_slice($outstanding,($page-1)*ROSTER_PAGE_SIZE,ROSTER_PAGE_SIZE);
         }
@@ -346,7 +350,13 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         $intent=mapped_value($entry,$mapping,'payment_method');
         if ($intent!=='') printf('<br>%s',esc_html(sprintf(__('Preferred: %s','convivia'),$intent)));
         if ($record) echo '<br>'.esc_html(sprintf(__('%s: %s','convivia'),offline_method_label($record),money_label((int)$record['amount_cents'])));
-        if ($reservation!=='') echo '<br><strong class="cv-reservation cv-reservation-'.esc_attr($reservation).'">'.esc_html(reservation_label($reservation)).'</strong>';
+        if ($reservation!=='') {
+            echo '<br><strong class="cv-reservation cv-reservation-'.esc_attr($reservation).'">'.esc_html(reservation_label($reservation)).'</strong>';
+            $expected=expected_cash($entry,$settings);
+            if ($expected!==null) echo '<br>'.esc_html('Expected: '.money_label($expected));
+            if ($expected!==null && $reservation==='awaiting' && reservation_unpaid_offline($entry,$settings,$record,$event_id)) echo '<br><strong>'.esc_html('Amount due: '.money_label($expected)).'</strong>';
+            if ($reservation==='confirmed') echo '<br>'.esc_html('Amount due: USD 0.00');
+        }
         echo '</td><td>';
         if (cash_allowed($entry,$settings,$record)) {
             $amount=expected_cash($entry,$settings);
@@ -365,7 +375,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
     if (!$entries) echo '<tr><td colspan="5">'.esc_html__('No registrations on this page.','convivia').'</td></tr>';
     echo '</tbody></table><p>';
     $pages=max(1,(int)ceil($total/ROSTER_PAGE_SIZE));
-    $pageUrl=$filter?add_query_arg('payment_view','outstanding',roster_url($event_id)):roster_url($event_id);
+    $pageUrl=$filter?add_query_arg('payment_view',$filter,roster_url($event_id)):roster_url($event_id);
     if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('roster_page',$page-1,$pageUrl)),esc_html__('Previous','convivia'));
     printf('%s ',esc_html(sprintf(__('Page %d of %d','convivia'),$page,$pages)));
     if ($page<$pages) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('roster_page',$page+1,$pageUrl)),esc_html__('Next','convivia'));

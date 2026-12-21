@@ -67,7 +67,7 @@ function mail_presets(): array {
 }
 
 function mail_audiences(): array {
-    return ['all'=>'All active registrations','paid'=>'Paid (online, cash or check)','unpaid'=>'No completed payment','review'=>'Payment needs review','individual'=>'One registration'];
+    return ['all'=>'All active registrations','paid'=>'Paid (online, cash or check)','unpaid'=>'No completed payment','offline_unpaid'=>'Awaiting cash or check (advance payment)','review'=>'Payment needs review','individual'=>'One registration'];
 }
 
 function mail_matches(string $audience,array $entry,?array $cash,int $event_id,int $individual=0): bool {
@@ -82,7 +82,7 @@ function mail_matches(string $audience,array $entry,?array $cash,int $event_id,i
 }
 
 function mail_reservation_matches(string $audience,array $entry,array $settings,?array $cash,int $event,int $individual): bool {
-    if ($audience==='advance_unpaid') return reservation_unpaid_offline($entry,$settings,$cash,$event);
+    if (in_array($audience,['advance_unpaid','offline_unpaid'],true)) return reservation_unpaid_offline($entry,$settings,$cash,$event);
     if (advance_policy($settings) && in_array($audience,['paid','unpaid','review'],true)) {
         $state=reservation_state($entry,$settings,$cash,$event);
         return $state===['paid'=>'confirmed','unpaid'=>'awaiting','review'=>'review'][$audience];
@@ -128,7 +128,7 @@ function mail_collect(array $entries,array $settings,array $cash,int $event_id,s
         if (!$id || (int)($entry['form_id']??0)!==(int)$settings['form_id'] || !$eligible) continue;
         $email=mail_address($entry,$settings['mapping']);
         if ($email==='') { $invalid++; continue; }
-        $key=$audience==='advance_unpaid'?'entry:'.$id:strtolower($email); $name=mail_name($entry,$settings['mapping']);
+        $key=in_array($audience,['advance_unpaid','offline_unpaid'],true)?'entry:'.$id:strtolower($email); $name=mail_name($entry,$settings['mapping']);
         if (isset($recipients[$key])) {
             $duplicates++;
             if ($recipients[$key]['name']!==$name) $recipients[$key]['name']=__('there','convivia');
@@ -146,6 +146,7 @@ function mail_context(int $event_id): ?array {
     $form=$form_id ? \GFAPI::get_form($form_id) : null;
     if (!is_array($form) || !empty($form['is_trash']) || shared_form($event_id,$form_id)
         || empty($settings['mapping']['email']) || !roster_mapping_valid($settings,$form)) return null;
+    $settings['receipt_enabled_at']=(int)get_post_meta($event_id,'_convivia_receipt_enabled_at',true);
     $cash=active_cash_rows($form_id);
     return $cash===null ? null : [$settings,$cash];
 }
@@ -207,7 +208,7 @@ function mail_screen(): void {
     $preview=mail_token($token)?get_transient(mail_preview_key($token)):false;
     if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
     elseif (mail_context($event_id)===null) echo '<p>'.esc_html__('Configure a dedicated Gravity Forms form and a valid email field before composing messages.','convivia').'</p>';
-    else render_mail_composer($event_id);
+    else {receipt_panel($event_id);render_mail_composer($event_id);}
     render_mail_history($event_id);
     echo '</div>';
 }
@@ -218,14 +219,16 @@ function render_mail_composer(int $event_id): void {
     if (!isset($presets[$key])) $key='custom';
     [$label,$subject,$body]=$presets[$key];
     $individual=isset($_GET['entry_id']) && is_scalar($_GET['entry_id']) ? absint($_GET['entry_id']) : 0;
-    $audience=$individual?'individual':($key==='payment'?'unpaid':'all');
+    $settings=event_settings($event_id);
+    $audience=$individual?'individual':($key==='payment'?(advance_policy($settings)?'offline_unpaid':'unpaid'):'all');
+    if ($key==='payment' && advance_policy($settings)) $body="Hello {name},\n\nOur records show that a registration for {event} is awaiting cash or check payment.\n\n".wizard_policy_text($settings)."\n\nIf you have already paid, please contact the event organizer so we can verify our records. Do not pay twice. Thank you!";
     echo '<h3>'.esc_html__('Compose email','convivia').'</h3><p>';
     foreach ($presets as $id=>$preset) printf('<a class="button%s" href="%s">%s</a> ', $id===$key?' button-primary':'',esc_url(add_query_arg(['template'=>$id,'entry_id'=>$individual],mail_url($event_id))),esc_html__($preset[0],'convivia'));
     echo '</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_mail_preview"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'">';
     wp_nonce_field('convivia_mail_preview_'.$event_id);
     echo '<table class="form-table" role="presentation"><tr><th><label for="convivia-mail-audience">'.esc_html__('Recipients','convivia').'</label></th><td><select id="convivia-mail-audience" name="audience">';
     foreach (mail_audiences() as $value=>$label) printf('<option value="%s"%s>%s</option>',esc_attr($value),selected($audience,$value,false),esc_html__($label,'convivia'));
-    echo '</select><p class="description">'.esc_html__('Only active registrations for this event can receive email. Duplicate addresses are combined.','convivia').'</p></td></tr>';
+    echo '</select><p class="description">'.esc_html__('Only active registrations for this event can receive email. Most audiences combine duplicate addresses; cash/check reminders are per registration.','convivia').'</p></td></tr>';
     printf('<tr><th><label for="convivia-mail-entry">%s</label></th><td><input type="number" min="1" id="convivia-mail-entry" name="entry_id" value="%s"><p class="description">%s</p></td></tr>',esc_html__('Entry ID','convivia'),esc_attr($individual?:''),esc_html__('Only used for One registration. Find the ID in the registration roster.','convivia'));
     printf('<tr><th><label for="convivia-mail-subject">%s</label></th><td><input required maxlength="200" class="large-text" id="convivia-mail-subject" name="subject" value="%s"></td></tr>',esc_html__('Subject','convivia'),esc_attr($subject));
     printf('<tr><th><label for="convivia-mail-body">%s</label></th><td><textarea required maxlength="10000" rows="12" class="large-text" id="convivia-mail-body" name="body">%s</textarea><p class="description">%s</p></td></tr>',esc_html__('Message','convivia'),esc_textarea($body),esc_html__('Plain text. Tags: {name}, {event}, {date}, {location}, {registration_url}.','convivia'));
@@ -329,14 +332,92 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     if (!$context || !is_array($entry)) return false;
     [$settings,$cash]=$context;
     $id=(int)$row['entry_id'];
-    $eligible=$row['audience']==='advance_unpaid'
+    $eligible=in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)
+        ? receipt_kind($entry,$settings,$cash[$id]??null,(int)$row['event_id'])===$row['audience'] && ($row['token']??'')===receipt_token((int)$row['event_id'],(int)$row['form_id'],$id,$row['audience'])
+        : ($row['audience']==='advance_unpaid'
         ? (advance_reminder_due($settings,time()) && ($row['token']??'')===advance_reminder_token((int)$row['event_id'],$settings) && reservation_unpaid_offline($entry,$settings,$cash[$id]??null,(int)$row['event_id']))
-        : mail_reservation_matches($row['audience'],$entry,$settings,$cash[$id]??null,(int)$row['event_id'],$id);
+        : mail_reservation_matches($row['audience'],$entry,$settings,$cash[$id]??null,(int)$row['event_id'],$id));
     return (int)$settings['form_id']===(int)$row['form_id'] && $settings['mapping']['email']===$row['email_field']
         && (int)($entry['id']??0)===$id && (int)($entry['form_id']??0)===(int)$row['form_id']
         && strtolower(mail_address($entry,$settings['mapping']))===strtolower($row['recipient'])
         && $eligible;
 }
+
+/** Automatic registration messages are opt-in and never backfill older registrations. */
+function receipt_kind(array $entry,array $settings,?array $record,int $event): ?string {
+    $enabled=(int)($settings['receipt_enabled_at']??0);
+    $date=(string)($entry['date_created']??'');
+    $created=preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',$date)?strtotime($date.' UTC'):false;
+    if (!$enabled || !$created || $created<=$enabled || !advance_policy($settings) || ($entry['status']??'')!=='active'
+        || (int)($entry['form_id']??0)!==(int)$settings['form_id'] || in_array($settings['lifecycle']??'planning',['completed','archived'],true)) return null;
+    if (reservation_state($entry,$settings,$record,$event)==='confirmed') return 'receipt_confirmed';
+    if (reservation_unpaid_offline($entry,$settings,$record,$event)) return 'receipt_awaiting';
+    return 'receipt_review';
+}
+function receipt_token(int $event,int $form,int $entry,string $kind): string {
+    return substr(hash('sha256',"receipt:$event:$form:$entry:$kind"),0,36);
+}
+function receipt_message(string $kind,array $entry,array $settings,string $title): array {
+    $name=mail_name($entry,$settings['mapping']);$id=(int)$entry['id'];$qty=guest_quantity($entry,$settings['mapping']);
+    $amount=expected_cash($entry,$settings);$cost=$amount!==null?sprintf('$%s',number_format($amount/100,2,'.',',')):'Requires review';
+    $body="Hello $name,\n\nThank you for registering for $title.\n\nRegistration #$id\nAttendees: ".($qty??'Requires review')."\nRegistration total: $cost\n";
+    if ($kind==='receipt_confirmed') return ['Registration confirmed: '.$title,$body."\nYour full payment has been received and your reservation is confirmed.\n\nWe look forward to seeing you!\n"];
+    if ($kind==='receipt_awaiting') {
+        $method=mapped_value($entry,$settings['mapping'],'payment_method')==='check'?'check':'cash';
+        $deadline=reservation_deadline($settings);$when=$deadline?(new \DateTimeImmutable('@'.$deadline))->setTimezone(wp_timezone())->format('F j, Y \a\t g:i a T'):'the payment deadline';
+        return ['Payment required: '.$title,$body."\nPayment method: $method\nAmount due: $cost\nPayment deadline: $when\n\nYour registration has been received, but your reservation is not confirmed until full payment is received. Unpaid reservations may be cancelled.\n\n".trim($settings['payment_instructions']??'')."\n\nIf you have already paid, please contact the event organizer before paying again.\n"];
+    }
+    return ['Registration received: '.$title,$body."\nYour payment has not yet been verified. Your reservation is not confirmed. Please contact the event organizer if you believe you have already paid. Do not submit another payment until your payment status has been checked.\n"];
+}
+
+function receipt_panel(int $event): void {
+    $settings=event_settings($event);
+    if (!advance_policy($settings)) return;
+    $enabled=(int)get_post_meta($event,'_convivia_receipt_enabled_at',true);
+    echo '<div class="card" style="max-width:850px"><h3>Automatic registration emails</h3><p><strong>'.($enabled?'Enabled':'Not enabled').'</strong></p><ul style="list-style:disc;padding-left:20px"><li>Full payment received: registration confirmation and amount.</li><li>Cash or check selected: payment amount, instructions, deadline and provisional reservation notice.</li><li>Payment cannot be verified: registration received, not confirmed, do not pay twice.</li></ul><p>When a new unpaid registration is paid, Convivia queues its confirmation. Messages are sent by WordPress scheduled tasks, once per registration and message type. Before enabling, review any Gravity Forms customer notifications to avoid duplicates. Earlier registrations are not emailed automatically.</p>';
+    echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_receipt_settings"><input type="hidden" name="event_id" value="'.esc_attr($event).'"><input type="hidden" name="enabled" value="'.($enabled?'0':'1').'">';
+    wp_nonce_field('convivia_receipt_settings_'.$event);
+    if (!$enabled) echo '<p><label><input type="checkbox" name="confirmed" value="1" required> I reviewed existing notifications and want to enable these automatic emails for new registrations.</label></p>';
+    echo '<button class="button button-primary">'.($enabled?'Disable automatic registration emails':'Enable automatic registration emails').'</button></form></div>';
+}
+add_action('admin_post_convivia_receipt_settings',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $event=absint(mail_post_text('event_id'));check_admin_referer('convivia_receipt_settings_'.$event);
+    $enabled=mail_post_text('enabled')==='1';
+    if (!roster_event($event)) mail_redirect($event,'error');
+    if ($enabled) {
+        if (mail_post_text('confirmed')!=='1' || !advance_policy(event_settings($event)) || !mail_context($event) || !ensure_mail_tables() || !ensure_mail_cron()) mail_redirect($event,'error');
+        if (!(int)get_post_meta($event,'_convivia_receipt_enabled_at',true) && !update_post_meta($event,'_convivia_receipt_enabled_at',time())) mail_redirect($event,'error');
+    } else delete_post_meta($event,'_convivia_receipt_enabled_at');
+    wp_safe_redirect(mail_url($event));exit;
+});
+
+/** Reconcile new entries via the existing durable mail queue, even if a payment hook is delayed. */
+add_action(MAIL_HOOK,function(){
+    if (get_option('convivia_mail_schema')!==MAIL_SCHEMA || !class_exists('\GFAPI')) return;
+    global $wpdb;[$campaigns,$deliveries]=mail_tables();
+    foreach (roster_events() as $event) {
+        $id=(int)$event->ID;
+        if (!(int)get_post_meta($id,'_convivia_receipt_enabled_at',true)) continue;
+        $context=mail_context($id);if (!$context) continue;
+        [$settings,$cash]=$context;$fid=(int)$settings['form_id'];$entries=mail_entries($fid);
+        if ($entries===null) continue;
+        foreach ($entries as $entry) {
+            $eid=(int)$entry['id'];$kind=receipt_kind($entry,$settings,$cash[$eid]??null,$id);
+            if (!$kind) continue;
+            $token=receipt_token($id,$fid,$eid,$kind);
+            if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",$token))) continue;
+            if ($kind!=='receipt_confirmed' && $wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",receipt_token($id,$fid,$eid,'receipt_confirmed')))) continue;
+            $email=mail_address($entry,$settings['mapping']);if (!$email) continue;
+            [$subject,$body]=receipt_message($kind,$entry,$settings,get_the_title($id));if (!mail_subject_valid($subject)) continue;
+            $now=current_time('mysql',true);
+            if ($wpdb->insert($campaigns,['token'=>$token,'event_id'=>$id,'form_id'=>$fid,'email_field'=>$settings['mapping']['email'],'audience'=>$kind,'subject'=>$subject,'created_by'=>0,'created_at'=>$now,'due_at'=>$now,'state'=>'building'])!==1) continue;
+            $cid=(int)$wpdb->insert_id;
+            $ok=$wpdb->insert($deliveries,['campaign_id'=>$cid,'entry_id'=>$eid,'recipient'=>$email,'subject'=>$subject,'body'=>$body,'state'=>'pending','updated_at'=>$now])===1;
+            $wpdb->update($campaigns,['state'=>$ok?'queued':'cancelled'],['id'=>$cid,'state'=>'building']);
+        }
+    }
+},4);
 
 function advance_reminder_due(array $settings,int $now): bool {
     $deadline=reservation_deadline($settings);$days=(int)($settings['payment_reminder_days']??0);
@@ -371,7 +452,9 @@ add_action(MAIL_HOOK,function(){
         if ($ok!==1) continue;
         $campaign=(int)$wpdb->insert_id;$complete=true;
         foreach ($rows as $row) {
-            $body="Hello ".$row['name'].",\n\nOur records do not show a completed payment for ".get_the_title($id)." (registration #".$row['entry_id'].").\n\n".wizard_policy_text($settings)."\n\nIf you have already paid, contact the event organizer so we can verify our records. Please do not pay twice. Thank you!";
+            $entry=null;foreach ($entries as $candidate) if ((int)$candidate['id']===$row['entry_id']) {$entry=$candidate;break;}
+            $amount=$entry?expected_cash($entry,$settings):null;
+            $body="Hello ".$row['name'].",\n\nOur records do not show a completed payment for ".get_the_title($id)." (registration #".$row['entry_id'].").\n\n".($amount!==null?'Amount due: $'.number_format($amount/100,2,'.',',')."\n\n":'').wizard_policy_text($settings)."\n\nIf you have already paid, contact the event organizer so we can verify our records. Please do not pay twice. Thank you!";
             if ($wpdb->insert($deliveries,['campaign_id'=>$campaign,'entry_id'=>$row['entry_id'],'recipient'=>$row['email'],'subject'=>$subject,'body'=>$body,'state'=>'pending','updated_at'=>$now])!==1) {$complete=false;break;}
         }
         $wpdb->update($campaigns,['state'=>$complete?'queued':'cancelled'],['id'=>$campaign,'state'=>'building']);
@@ -396,9 +479,11 @@ add_action(MAIL_HOOK,function () {
         $claimed=$wpdb->query($wpdb->prepare("UPDATE $deliveries d JOIN $campaigns c ON c.id=d.campaign_id SET d.state='sending',d.updated_at=%s WHERE d.id=%d AND d.state='pending' AND c.state='queued'",current_time('mysql',true),(int)$row['id']));
         if ($claimed!==1) continue;
         $entry=class_exists('\GFAPI')?\GFAPI::get_entry((int)$row['entry_id']):null;
-        if (!mail_still_eligible($row,mail_context((int)$row['event_id']),$entry)) $state='skipped';
+        $context=mail_context((int)$row['event_id']);
+        if (!mail_still_eligible($row,$context,$entry)) $state='skipped';
         else {
-            try { $state=wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed'; }
+            if (in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)) [$row['subject'],$row['body']]=receipt_message($row['audience'],$entry,$context[0],get_the_title((int)$row['event_id']));
+            try { $state=!mail_subject_valid($row['subject'])?'failed':(wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed'); }
             catch (\Throwable $e) { $state='unknown'; }
         }
         $wpdb->update($deliveries,['state'=>$state,'body'=>'','updated_at'=>current_time('mysql',true)],['id'=>$row['id'],'state'=>'sending']);
