@@ -10,6 +10,7 @@ function __($s,$d=''){return $s;}
 function wp_timezone(){return new DateTimeZone('America/New_York');}
 function is_email($s){return filter_var($s,FILTER_VALIDATE_EMAIL);}
 function sanitize_text_field($s){return trim(strip_tags($s));}
+function sanitize_textarea_field($s){return trim(strip_tags($s));}
 class GFAPI {
     public static array $entries=[];
     public static function get_entries($form,$criteria,$sort,$paging,&$total){
@@ -19,6 +20,8 @@ class GFAPI {
 require __DIR__.'/../events.php';
 require __DIR__.'/../registrations.php';
 require __DIR__.'/../communications.php';
+require __DIR__.'/../attendees.php';
+require __DIR__.'/../welcome.php';
 use function Convivia\mail_collect;
 use function Convivia\mail_render;
 use function Convivia\mail_due;
@@ -57,6 +60,27 @@ $receiptRow=array_replace($record,['audience'=>'receipt_awaiting','token'=>Convi
 check(mail_still_eligible($receiptRow,[$opted,[]],$newEntry),'current provisional receipt eligible');
 check(!mail_still_eligible($receiptRow,[$opted,[1=>$offlineRecord]],$newEntry),'payment after queue suppresses obsolete provisional receipt');
 check(!mail_still_eligible($receiptRow,[$policy,[]],$newEntry),'disabled automation suppresses pending receipt');
+$welcome=array_replace(Convivia\welcome_defaults(),['enabled_at'=>time()-60]);
+$groupSettings=array_replace($opted,['mapping'=>$opted['mapping']+['quantity'=>'8'],'attendee_slots'=>[
+    ['first'=>'9.3','last'=>'9.6','email'=>'10','dietary'=>'11','couple'=>'12'],
+    ['first'=>'13.3','last'=>'13.6','email'=>'14','dietary'=>'15','couple'=>'16'],
+]]);
+$group=array_replace($gateway,['8'=>'2','payment_amount'=>'20.00','9.3'=>'Victor','9.6'=>'Sterling','10'=>'same@example.org','13.3'=>'Eleanor','13.6'=>'Blackwood','14'=>'same@example.org']);
+check(Convivia\welcome_eligible($group,$groupSettings,null,9,$welcome),'full online party eligible');
+$people=Convivia\welcome_people($group,$groupSettings,null);
+check(count($people)===2 && $people[1]['name']==='Victor' && $people[2]['name']==='Eleanor','two attendees get individual messages even sharing an address');
+check(Convivia\welcome_token(9,5,1,1)!==Convivia\welcome_token(9,5,1,2),'separate durable token per slot');
+$welcomeRow=['event_id'=>9,'form_id'=>5,'entry_id'=>1,'email_field'=>Convivia\welcome_marker(2,$people[2]),'recipient'=>$people[2]['email'],'token'=>Convivia\welcome_token(9,5,1,2)];
+check(Convivia\welcome_row_person($welcomeRow,$group,$groupSettings,null,9,$welcome,null)===$people[2],'queued recipient validated against attendee');
+check(Convivia\welcome_row_person($welcomeRow,array_replace($group,['14'=>'new@example.org']),$groupSettings,null,9,$welcome,null)===null,'changed attendee address suppresses queued email');
+$unpaidGroup=array_replace($group,['7'=>'cash','payment_status'=>'','payment_amount'=>'','transaction_id'=>'']);
+check(!Convivia\welcome_eligible($unpaidGroup,$groupSettings,null,9,$welcome),'unpaid group receives no welcome');
+check(Convivia\welcome_eligible($unpaidGroup,$groupSettings,['event_id'=>9,'form_id'=>5,'amount_cents'=>2000,'recorded_at'=>gmdate('Y-m-d H:i:s',time()-10)],9,$welcome),'full recorded cash/check payment enables welcome');
+check(!Convivia\welcome_eligible($group,$groupSettings,null,9,Convivia\welcome_defaults()),'disabled welcome sends nothing');
+check(!Convivia\welcome_eligible(array_replace($group,['date_created'=>gmdate('Y-m-d H:i:s',time()-120)]),$groupSettings,null,9,$welcome),'older paid registration is not emailed retroactively');
+check(!Convivia\welcome_eligible(array_replace($group,['payment_status'=>'Refunded']),$groupSettings,null,9,$welcome),'refund suppresses welcome');
+[$subject,$body]=Convivia\welcome_message($people[2],$groupSettings,$welcome,'Masquerade');
+check(strpos($subject,'Masquerade')!==false && strpos($body,'Hello Eleanor')!==false,'individual welcome personalized');
 $paid=array_replace($entry,['id'=>2,'payment_status'=>'Paid','2'=>'paid@example.com']);
 $duplicate=array_replace($entry,['id'=>3,'2'=>'SAM@example.com','1.3'=>'Alex']);
 $trash=array_replace($entry,['id'=>4,'status'=>'trash','2'=>'trash@example.com']);

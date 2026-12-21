@@ -208,7 +208,7 @@ function mail_screen(): void {
     $preview=mail_token($token)?get_transient(mail_preview_key($token)):false;
     if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
     elseif (mail_context($event_id)===null) echo '<p>'.esc_html__('Configure a dedicated Gravity Forms form and a valid email field before composing messages.','convivia').'</p>';
-    else {receipt_panel($event_id);render_mail_composer($event_id);}
+    else {receipt_panel($event_id);welcome_panel($event_id);render_mail_composer($event_id);}
     render_mail_history($event_id);
     echo '</div>';
 }
@@ -332,6 +332,7 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     if (!$context || !is_array($entry)) return false;
     [$settings,$cash]=$context;
     $id=(int)$row['entry_id'];
+    if ($row['audience']==='attendee_welcome') return welcome_still_eligible($row,$settings,$cash[$id]??null,$entry);
     $eligible=in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)
         ? receipt_kind($entry,$settings,$cash[$id]??null,(int)$row['event_id'])===$row['audience'] && ($row['token']??'')===receipt_token((int)$row['event_id'],(int)$row['form_id'],$id,$row['audience'])
         : ($row['audience']==='advance_unpaid'

@@ -2,6 +2,8 @@
 
 Parish event and registration management for WordPress.
 
+**Version 0.13.2 adds an event-specific attendee welcome email.** In Communications, customize the message and enable the separate paid-attendee welcome. One personalized email per attendee slot is queued after a full online, cash, or check payment is verified. Shared addresses receive each attendee's message. Existing completed payments are not backfilled; pending mail is rechecked against current payment and attendee details, and duplicate automatic sends are suppressed. WordPress scheduled tasks process the queue; the purchaser's payment receipt remains separate.
+
 **Version 0.13.1 gives specific attendee validation messages on the relevant fields** instead of a generic quantity-field error. Required names and emails, acceptable couple codes, unmatched pairs, and valid payment methods continue to be enforced before payment.
 
 **Version 0.13.0 adds opt-in automatic registration emails and separate confirmed, outstanding and review payment views.** In an advance-payment event, open Communications and enable automatic registration emails after reviewing existing Gravity Forms notifications. New registrations receive a payment-confirmed, cash/check payment-required, or payment-review message based on verified status. Recording full payment for a new offline registration queues its confirmation. Earlier registrations are not automatically emailed. The existing scheduled reminder includes the amount due. Emails use the WordPress scheduled mail queue, with per-entry deduplication, eligibility checks, and delivery-attempt history; an accepted mail request is not proof of inbox delivery.
