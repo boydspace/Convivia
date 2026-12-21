@@ -148,9 +148,9 @@ function workspace_next(array $plan,array $settings,array $facts,string $now): ?
     foreach ($plan as $key=>$stage) if (in_array($stage['state'],['action','review','ready','unavailable'],true)) return $key;
     return null;
 }
-function workspace_stage_url(int $id,string $key,array $settings,array $facts): string {
-    if ($key==='details' || ($key==='open' && $facts['form']==='active' && !$settings['registration_url'])) return get_edit_post_link($id,'raw');
-    if ($key==='open' && $facts['form']==='active' && $settings['registration_url'] && in_array($facts['configuration'],['ready','reviewed'],true) && !in_array(lifecycle_status($settings),['registration_open','registration_closed','completed','archived'],true)) return dashboard_url($id).'#cv-event-status';
+function workspace_stage_url(int $id,string $key,array $settings,array $facts,string $action): string {
+    if ($key==='details' || ($key==='open' && $action==='Set registration URL')) return get_edit_post_link($id,'raw');
+    if ($key==='open' && $action==='Manage registration' && $facts['form']==='active' && $settings['registration_url'] && in_array($facts['configuration'],['ready','reviewed'],true) && !in_array(lifecycle_status($settings),['registration_open','registration_closed','completed','archived'],true)) return dashboard_url($id).'#cv-event-status';
     if ($key==='form' || $key==='open') return dashboard_url($id).'#cv-registration-form';
     if (in_array($key,['characters','assign','email'],true)) return character_url($id);
     if ($key==='attendees') return party_url($id);
@@ -170,7 +170,7 @@ function workspace_panel(int $id,array $settings,array $metrics,?array $mail): a
     if ($next!==null) {
         $step=$plan[$next];
         printf('<div class="cv-next-action"><div><span>Suggested next step</span><h3>%s</h3><p>%s</p></div><a class="button button-primary" href="%s">%s</a></div>',
-            esc_html($step['title']),esc_html($step['detail']),esc_url(workspace_stage_url($id,$next,$settings,$facts)),esc_html($step['action']));
+            esc_html($step['title']),esc_html($step['detail']),esc_url(workspace_stage_url($id,$next,$settings,$facts,$step['action'])),esc_html($step['action']));
     } else {
         $finished=in_array(lifecycle_status($settings),['completed','archived'],true);
         echo '<div class="cv-next-action"><div><h3>'.($finished?'Event closed out':'No immediate action needed').'</h3><p>'.($finished?'Review the live event summary below.':'Check back as registrations arrive.').'</p></div></div>';
@@ -180,7 +180,7 @@ function workspace_panel(int $id,array $settings,array $metrics,?array $mail): a
         printf('<div class="cv-workflow-row%s"><span class="cv-step-icon dashicons %s" aria-hidden="true"></span><div class="cv-step-content"><strong>%s</strong><p>%s</p></div><span class="cv-step-badge cv-step-%s">%s</span><a href="%s">%s</a></div>',
             $next===$key?' cv-step-next':'',$stage['state']==='done'?'dashicons-yes-alt':($stage['state']==='optional'?'dashicons-minus':'dashicons-marker'),
             esc_html($stage['title']),esc_html($stage['detail']),esc_attr($stage['state']),esc_html(workspace_badge($stage['state'])),
-            esc_url(workspace_stage_url($id,$key,$settings,$facts)),esc_html($stage['action']));
+            esc_url(workspace_stage_url($id,$key,$settings,$facts,$stage['action'])),esc_html($stage['action']));
     }
     echo '</div><form class="cv-workflow-preference" method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_workspace_character_mode"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_workspace_character_mode_'.$id);

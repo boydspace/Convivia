@@ -7,6 +7,9 @@ function register_deactivation_hook(...$args){}
 function __($s,$d=''){return $s;}
 function wp_timezone(){return new DateTimeZone('America/New_York');}
 function wp_json_encode($value){return json_encode($value);}
+function get_edit_post_link($id,$context=''){return 'edit/'.$id;}
+function admin_url($path=''){return 'admin/'.$path;}
+function add_query_arg($args,$url){return $url.'?'.http_build_query($args);}
 require __DIR__.'/../events.php';
 require __DIR__.'/../registrations.php';
 require __DIR__.'/../communications.php';
@@ -57,4 +60,8 @@ $hash=workspace_form_hash($s,$form);$form['is_active']=false;
 check($hash===workspace_form_hash($s,$form),'activation alone does not invalidate manual review');
 $form['fields'][0]['label']='Changed';
 check($hash!==workspace_form_hash($s,$form),'changed form invalidates manual review');
+$s['registration_url']='';
+$f['form']='active';
+$p=workspace_plan($s,$f,$past);
+check(str_ends_with(Convivia\workspace_stage_url(8,'open',$s,$f,$p['open']['action']),'#cv-registration-form'),'overdue active form routes to form controls even without page URL');
 echo "Guided event workspace tests passed.\n";
