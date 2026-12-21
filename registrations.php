@@ -2,7 +2,7 @@
 namespace Convivia;
 defined('ABSPATH') || exit;
 
-const CASH_SCHEMA = '1';
+const CASH_SCHEMA = '2';
 const ROSTER_PAGE_SIZE = 50;
 
 function cash_table(): string {
@@ -23,6 +23,8 @@ function ensure_cash_table(): bool {
         entry_id bigint unsigned NOT NULL,
         active_entry bigint unsigned DEFAULT NULL,
         amount_cents bigint unsigned NOT NULL,
+        method varchar(10) NOT NULL DEFAULT 'cash',
+        reference varchar(30) NOT NULL DEFAULT '',
         recorded_by bigint unsigned NOT NULL,
         recorded_at datetime NOT NULL,
         reversed_by bigint unsigned DEFAULT NULL,
@@ -34,8 +36,32 @@ function ensure_cash_table(): bool {
     if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) return false;
     $index = $wpdb->get_row("SHOW INDEX FROM $table WHERE Key_name='active_entry'", ARRAY_A);
     if (!is_array($index) || (int) ($index['Non_unique'] ?? 1) !== 0 || ($index['Column_name'] ?? '') !== 'active_entry') return false;
+    foreach (['method','reference'] as $column) {
+        $found=$wpdb->get_row($wpdb->prepare("SHOW COLUMNS FROM $table LIKE %s",$column),ARRAY_A);
+        if (!is_array($found) || ($found['Field']??'')!==$column) return false;
+    }
     update_option('convivia_cash_schema', CASH_SCHEMA, false);
     return true;
+}
+
+/** The historic cash ledger now stores both offline payment methods. */
+function offline_method(array $record): string {
+    return ($record['method']??'cash')==='check'?'check':'cash';
+}
+function offline_method_label(array $record): string {
+    return offline_method($record)==='check'?__('Check','convivia'):__('Cash','convivia');
+}
+function offline_reference(string $method,string $reference): ?string {
+    $reference=trim($reference);
+    if (!in_array($method,['cash','check'],true)) return null;
+    if ($method==='cash') return '';
+    return preg_match('/^[A-Za-z0-9-]{0,30}$/D',$reference)?$reference:null;
+}
+function offline_insert(int $event_id,int $form_id,int $entry_id,int $amount,string $method,string $reference): bool {
+    if (offline_reference($method,$reference)===null) return false;
+    global $wpdb; $table=cash_table();
+    return $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $table (event_id,form_id,entry_id,active_entry,amount_cents,method,reference,recorded_by,recorded_at) VALUES (%d,%d,%d,%d,%d,%s,%s,%d,%s)",
+        $event_id,$form_id,$entry_id,$entry_id,$amount,$method,offline_reference($method,$reference),get_current_user_id(),current_time('mysql',true)))===1;
 }
 
 function money_cents($value): ?int {
@@ -171,16 +197,18 @@ add_action('add_meta_boxes_' . EVENT_TYPE, function () {
 function registration_screen(): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'));
     $event_id = isset($_GET['event_id']) && is_scalar($_GET['event_id']) ? absint($_GET['event_id']) : 0;
+    if (isset($_GET['attendees']) && $_GET['attendees']==='1') { attendees_screen($event_id); return; }
     echo '<div class="wrap"><h1>' . esc_html__('Registrations','convivia') . '</h1>';
     echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="convivia-registrations"><label for="convivia-event-select" class="screen-reader-text">' . esc_html__('Event','convivia') . '</label><select name="event_id" id="convivia-event-select"><option value="0">' . esc_html__('Choose an event','convivia') . '</option>';
     foreach (roster_events() as $event) printf('<option value="%d"%s>%s</option>', $event->ID, selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">' . esc_html__('View registrations','convivia') . '</button></form>';
     $event = $event_id ? roster_event($event_id) : null;
     if (!$event) { echo '</div>'; return; }
+    printf('<p><a class="button button-primary" href="%s">%s</a></p>',esc_url(party_url($event_id)),esc_html__('Individual attendees','convivia'));
     $settings = event_settings($event_id);
     $form_id = (int) $settings['form_id'];
     echo '<h2>' . esc_html(get_the_title($event)) . '</h2><p><a href="' . esc_url(get_edit_post_link($event_id)) . '">' . esc_html__('Edit event settings','convivia') . '</a></p>';
-    $notices = ['recorded'=>'Cash payment recorded.','reversed'=>'Cash record reversed. No refund was issued.',
+    $notices = ['recorded'=>'Offline payment recorded.','reversed'=>'Offline payment record reversed. No refund was issued.',
         'error'=>'The record could not be changed. Refresh the roster and verify the payment details.'];
     $notice = is_string($_GET['cash_notice'] ?? null) ? $_GET['cash_notice'] : '';
     if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>', $notice==='error'?'error':'success',esc_html__($notices[$notice],'convivia'));
@@ -213,7 +241,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         ['offset'=>($page-1)*ROSTER_PAGE_SIZE,'page_size'=>ROSTER_PAGE_SIZE],$total);
     if (!is_array($entries)) { echo '<p>' . esc_html__('Could not load entries. Please try again.','convivia') . '</p>'; return; }
     echo '<div style="display:flex;flex-wrap:wrap;gap:12px;margin:16px 0">';
-    $labels = ['entries'=>'Registrations','guests'=>'Known guests','online'=>'Online paid','cash'=>'Cash recorded','unpaid'=>'No completed payment','review'=>'Needs review','refunded'=>'Refunded','conflict'=>'Payment conflict'];
+    $labels = ['entries'=>'Registrations','guests'=>'Known guests','online'=>'Online paid','cash'=>'Offline paid','unpaid'=>'No completed payment','review'=>'Needs review','refunded'=>'Refunded','conflict'=>'Payment conflict'];
     if ($summary) {
         foreach ($labels as $key=>$label) {
             printf('<div class="card" style="min-width:135px;margin:0;padding:12px"><strong>%s</strong><p style="font-size:24px;margin:8px 0">%s</p></div>',
@@ -229,7 +257,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
     if (!$summary || !$summary['complete'] || $summary['entries']!==(int)$total) echo '<p>' . esc_html__('Summary incomplete. Capacity is not calculated; refresh to retry.','convivia') . '</p>';
     if ($summary && $summary['unknown']) printf('<p>%s</p>',esc_html(sprintf(__('%d registrations have an invalid guest quantity. Capacity is not calculated.','convivia'),$summary['unknown'])));
     if (empty($mapping['quantity'])) echo '<p class="description">' . esc_html__('No quantity field mapped: each registration counts as one guest.','convivia') . '</p>';
-    echo '<p class="description">' . esc_html__('Online payment status comes from Gravity Forms, not a direct Square lookup. Cash records are local to Convivia.','convivia') . '</p>';
+    echo '<p class="description">' . esc_html__('Online payment status comes from Gravity Forms, not a direct Square lookup. Cash and check records are local to Convivia.','convivia') . '</p>';
     echo '<table class="widefat striped"><thead><tr>';
     foreach (['Registration','Contact','Guests','Payment','Action'] as $label) echo '<th scope="col">'.esc_html__($label,'convivia').'</th>';
     echo '</tr></thead><tbody>';
@@ -242,7 +270,7 @@ function render_roster(int $event_id, array $settings, array $cash): void {
         $email=mapped_value($entry,$mapping,'email'); $phone=mapped_value($entry,$mapping,'phone');
         $notes=mapped_value($entry,$mapping,'notes');
         $qty=guest_quantity($entry,$mapping);
-        $labels=['cash'=>'Cash recorded','conflict'=>'Review: conflicting payment','online'=>'Paid online','unpaid'=>'No completed payment','refunded'=>'Refunded','review'=>'Review payment status'];
+        $labels=['cash'=>'Offline paid','conflict'=>'Review: conflicting payment','online'=>'Paid online','unpaid'=>'No completed payment','refunded'=>'Refunded','review'=>'Review payment status'];
         $status=(string)($entry['payment_status']??'');
         $payment=money_cents($entry['payment_amount']??null);
         $currency=(string)($entry['currency']??'');
@@ -251,12 +279,16 @@ function render_roster(int $event_id, array $settings, array $cash): void {
             esc_html('#'.$id),$notes?'<br>'.esc_html($notes):'',esc_html($email),esc_html($phone),
             esc_html($qty===null?'?':(string)$qty),esc_html__($labels[$state],'convivia'),esc_html($status));
         if ($payment!==null && $currency!=='') echo '<br>'.esc_html(sprintf(__('GF amount: %s','convivia'),money_label($payment,$currency)));
-        if ($record) echo '<br>'.esc_html(sprintf(__('Cash: %s','convivia'),money_label((int)$record['amount_cents'])));
+        $intent=mapped_value($entry,$mapping,'payment_method');
+        if ($intent!=='') printf('<br>%s',esc_html(sprintf(__('Preferred: %s','convivia'),$intent)));
+        if ($record) echo '<br>'.esc_html(sprintf(__('%s: %s','convivia'),offline_method_label($record),money_label((int)$record['amount_cents'])));
         echo '</td><td>';
         if (cash_allowed($entry,$settings,$record)) {
             $amount=expected_cash($entry,$settings);
             cash_action_form($event_id,$id,0,'record',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)));
+            cash_action_form($event_id,$id,0,'record',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),'check');
         }
+        printf('<p><a class="button" href="%s">%s</a></p>',esc_url(party_url($event_id,$id)),esc_html__('Manage attendees','convivia'));
         if (mail_address($entry,$mapping)!=='') printf('<p><a class="button" href="%s">%s</a></p>',esc_url(add_query_arg('entry_id',$id,mail_url($event_id))),esc_html__('Email','convivia'));
         echo '</td></tr>';
     }
@@ -269,10 +301,12 @@ function render_roster(int $event_id, array $settings, array $cash): void {
     echo '</p>';
 }
 
-function cash_action_form(int $event_id,int $entry_id,int $record_id,string $operation,int $amount,string $label): void {
+function cash_action_form(int $event_id,int $entry_id,int $record_id,string $operation,int $amount,string $label,string $method='cash'): void {
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
     foreach (['action'=>'convivia_cash','event_id'=>$event_id,'entry_id'=>$entry_id,'record_id'=>$record_id,'operation'=>$operation,'amount'=>$amount] as $key=>$value)
         printf('<input type="hidden" name="%s" value="%s">',esc_attr($key),esc_attr($value));
+    printf('<input type="hidden" name="method" value="%s">',esc_attr($method));
+    if ($operation==='record' && $method==='check') printf('<input type="text" name="reference" maxlength="30" placeholder="%s" aria-label="%s">',esc_attr__('Check number (optional)','convivia'),esc_attr__('Check number','convivia'));
     wp_nonce_field("convivia_cash_{$event_id}_{$entry_id}_{$record_id}_{$operation}");
     printf('<button type="submit" class="button">%s</button></form>',esc_html($label));
 }
@@ -282,19 +316,19 @@ function render_cash_history(int $event_id): void {
     $page=isset($_GET['cash_page']) && is_scalar($_GET['cash_page']) ? max(1,min(100000,absint($_GET['cash_page']))) : 1;
     $rows=$wpdb->get_results($wpdb->prepare('SELECT * FROM '.cash_table().' WHERE event_id=%d ORDER BY id DESC LIMIT 50 OFFSET %d',$event_id,($page-1)*50),ARRAY_A);
     $total=$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.cash_table().' WHERE event_id=%d',$event_id));
-    echo '<h2>'.esc_html__('Cash payment history','convivia').'</h2>';
+    echo '<h2>'.esc_html__('Offline payment history','convivia').'</h2>';
     if (!is_array($rows) || $total===null) { echo '<p>'.esc_html__('Could not load cash history.','convivia').'</p>'; return; }
     echo '<p class="description">'.esc_html__('Reverse an incorrect record here. Reversal does not issue a refund or change Gravity Forms.','convivia').'</p>';
     echo '<table class="widefat striped"><thead><tr>';
-    foreach (['Entry','Amount','Recorded (UTC)','Recorded by','Reversal (UTC)','Action'] as $label) echo '<th scope="col">'.esc_html__($label,'convivia').'</th>';
+    foreach (['Entry','Method','Amount','Recorded (UTC)','Recorded by','Reversal (UTC)','Action'] as $label) echo '<th scope="col">'.esc_html__($label,'convivia').'</th>';
     echo '</tr></thead><tbody>';
     foreach ($rows as $row) {
-        printf('<tr><td>#%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>',(int)$row['entry_id'],esc_html(money_label((int)$row['amount_cents'])),esc_html($row['recorded_at']),
+        printf('<tr><td>#%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>',(int)$row['entry_id'],esc_html(offline_method_label($row).(!empty($row['reference'])?' #'. $row['reference']:'')),esc_html(money_label((int)$row['amount_cents'])),esc_html($row['recorded_at']),
             esc_html('#'.$row['recorded_by']),esc_html($row['reversed_at'] ? $row['reversed_at'].' / #'.$row['reversed_by'] : ''));
         if ($row['active_entry']!==null) cash_action_form($event_id,(int)$row['entry_id'],(int)$row['id'],'reverse',0,__('Reverse record','convivia'));
         echo '</td></tr>';
     }
-    if (!$rows) echo '<tr><td colspan="6">'.esc_html__('No cash records.','convivia').'</td></tr>';
+    if (!$rows) echo '<tr><td colspan="7">'.esc_html__('No offline payment records.','convivia').'</td></tr>';
     echo '</tbody></table><p>';
     if ($page>1) printf('<a class="button" href="%s">%s</a> ',esc_url(add_query_arg('cash_page',$page-1,roster_url($event_id))),esc_html__('Previous','convivia'));
     if ($page*50<(int)$total) printf('<a class="button" href="%s">%s</a>',esc_url(add_query_arg('cash_page',$page+1,roster_url($event_id))),esc_html__('Next','convivia'));
@@ -322,8 +356,9 @@ add_action('admin_post_convivia_cash',function () {
             if (is_array($entry) && is_array($form) && empty($form['is_trash']) && !shared_form($event_id,$form_id)
                 && roster_mapping_valid($settings,$form) && cash_allowed($entry,$settings,null) && $amount===expected_cash($entry,$settings)) {
                 // Unique active_entry constraint rejects repeat submissions and concurrent recording.
-                $written=$wpdb->query($wpdb->prepare("INSERT IGNORE INTO $table (event_id,form_id,entry_id,active_entry,amount_cents,recorded_by,recorded_at) VALUES (%d,%d,%d,%d,%d,%d,%s)",$event_id,$form_id,$entry_id,$entry_id,$amount,$user,$now));
-                if ($written===1) $result='recorded';
+                $method=is_string($_POST['method']??null)?wp_unslash($_POST['method']):'cash';
+                $reference=is_string($_POST['reference']??null)?wp_unslash($_POST['reference']):'';
+                if (offline_insert($event_id,$form_id,$entry_id,$amount,$method,$reference)) $result='recorded';
             }
         }
     }
