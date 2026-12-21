@@ -97,7 +97,17 @@ function party_source(array $entry,array $settings): array {
     $qty=guest_quantity($entry,$settings['mapping']);
     if ($qty===null || $qty>PARTY_LIMIT) return ['state'=>'quantity','rows'=>[],'quantity'=>$qty];
     $field=$settings['attendee_list_field']??'';
-    if ($field!=='') {
+    $slots=$settings['attendee_slots']??[];
+    if ($slots) {
+        if (count($slots)<$qty) return ['state'=>'mismatch','rows'=>[],'quantity'=>$qty];
+        $rows=[]; $state='imported';
+        foreach (array_slice($slots,0,$qty) as $slot) {
+            $person=blank_attendee();
+            foreach (party_fields() as $key=>$label) $person[$key]=mapped_value($entry,$slot,$key);
+            if ($person['first']==='' || $person['last']==='') $state='incomplete';
+            $rows[]=$person;
+        }
+    } elseif ($field!=='') {
         $rows=decode_party_list($entry[$field]??'');
         if ($rows===null || count($rows)>$qty) return ['state'=>'mismatch','rows'=>[],'quantity'=>$qty];
         $state=count($rows)===$qty?'imported':'incomplete';
@@ -140,6 +150,10 @@ function party_context(int $event_id): ?array {
     if (!is_array($form) || !empty($form['is_trash']) || shared_form($event_id,$form_id) || !roster_mapping_valid($settings,$form)) return null;
     $list=$settings['attendee_list_field']??'';
     if ($list!=='' && !isset(group_list_choices($form)[$list])) return null;
+    $choices=gf_field_choices($form);
+    foreach ($settings['attendee_slots']??[] as $slot) {
+        foreach (party_fields() as $key=>$label) if (!isset($choices[$slot[$key]??''])) return null;
+    }
     return [$settings,$form];
 }
 function party_url(int $event_id,int $entry_id=0): string {
@@ -174,10 +188,10 @@ function attendees_screen(int $event_id): void {
     $entries=mail_entries($form_id);
     if ($entries===null) {echo '<p>'.esc_html__('Roster unavailable or exceeds 1,000 registrations.','convivia').'</p></div>';return;}
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2><p>'.esc_html__('Each registration has a single payment. Individual attendee slots are managed here; no payment is changed.','convivia').'</p>';
-    if ($settings['attendee_list_field']!=='') {
+    if ($settings['attendee_list_field']!=='' || !empty($settings['attendee_slots'])) {
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_party_import"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'">';
         wp_nonce_field('convivia_party_import_'.$event_id);
-        echo '<button class="button">'.esc_html__('Save all complete form attendee lists','convivia').'</button><p class="description">'.esc_html__('Only complete, valid, previously unsaved groups are imported. Manual edits are never overwritten.','convivia').'</p></form>';
+        echo '<button class="button">'.esc_html__('Save all complete form attendee details','convivia').'</button><p class="description">'.esc_html__('Only complete, valid, previously unsaved groups are imported. Manual edits are never overwritten.','convivia').'</p></form>';
     }
     echo '<table class="widefat striped"><thead><tr>';
     foreach (['Registration contact','Attendee','Email','Couple partner','Dietary restrictions','Roster status','Action'] as $label) echo '<th scope="col">'.esc_html__($label,'convivia').'</th>';
@@ -262,7 +276,7 @@ add_action('admin_post_convivia_party_import',function(){
     $context=party_context($event_id);
     if (!$context) party_redirect($event_id,0,'error');
     [$settings]=$context; $form_id=(int)$settings['form_id'];
-    if ($settings['attendee_list_field']==='') party_redirect($event_id,0,'error');
+    if ($settings['attendee_list_field']==='' && empty($settings['attendee_slots'])) party_redirect($event_id,0,'error');
     $entries=mail_entries($form_id); $saved=party_saved_rows($event_id,$form_id);
     if ($entries===null || $saved===null) party_redirect($event_id,0,'error');
     foreach ($entries as $entry) {
