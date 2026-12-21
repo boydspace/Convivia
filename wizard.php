@@ -74,6 +74,42 @@ function wizard_name_options(int $id): array {
     return ['nameFormat'=>'advanced','isRequired'=>true,'inputs'=>$inputs];
 }
 
+function wizard_product_options(int $id,int $cents): array {
+    $inputs=[];
+    foreach ([1=>'Product Name',2=>'Price',3=>'Quantity'] as $part=>$label)
+        $inputs[]=['id'=>$id.'.'.$part,'label'=>$label,'name'=>''];
+    return ['inputType'=>'singleproduct','basePrice'=>'$'.number_format($cents/100,2,'.',','),'disableQuantity'=>true,'inputs'=>$inputs];
+}
+
+/** Repair only the linked admission product, preserving its ID and all other fields. */
+function wizard_pricing_plan(array $settings,array $form): ?array {
+    $cents=money_cents($settings['fee']??'');
+    if (empty($settings['generated_form']) || !$cents || !array_key_exists('is_active',$form) || !empty($form['is_active']) || !empty($form['is_trash'])) return null;
+    $quantity=null;$products=[];
+    foreach ($form['fields']??[] as $index=>$field) {
+        if (!is_object($field)) return null;
+        if ((string)$field->id===($settings['mapping']['quantity']??'') && ($field->type??'')==='quantity') $quantity=$field;
+        if (($field->type??'')==='product') $products[$index]=$field;
+    }
+    if (!$quantity || ($quantity->inputType??'')!=='select' || !empty($quantity->conditionalLogic) || count($products)!==1) return null;
+    $index=array_key_first($products);$product=$products[$index];
+    if ((int)($quantity->productField??0)!==(int)$product->id || ($product->inputType??'')!=='singleproduct' || empty($product->disableQuantity) || !empty($product->conditionalLogic)) return null;
+    $price=(string)($product->basePrice??'');
+    if (money_cents(str_replace([',','$'],'',$price))!==$cents) return null;
+    $options=wizard_product_options((int)$product->id,$cents);
+    $inputs=$product->inputs??[];$found=[];
+    foreach ($inputs as $input) {
+        $id=(string)($input['id']??'');
+        if (!in_array($id,array_column($options['inputs'],'id'),true) || isset($found[$id])) return null;
+        $found[$id]=$input;
+    }
+    $fixed=[];
+    foreach ($options['inputs'] as $input) $fixed[]=$found[$input['id']]??$input;
+    if (count($found)===3 && $price===$options['basePrice']) return null;
+    $copy=clone $product;$copy->inputs=$fixed;$copy->basePrice=$options['basePrice'];$form['fields'][$index]=$copy;
+    return $form;
+}
+
 function wizard_billing_options(int $id,string $payment): array {
     $inputs=[];
     foreach ([1=>'Street Address',2=>'Address Line 2',3=>'City',4=>'State / Province',5=>'ZIP / Postal Code',6=>'Country'] as $part=>$label) {
@@ -137,7 +173,7 @@ function wizard_blueprint(string $title, string $fee, int $max, array $methods):
     $choices=[];
     for ($i=1;$i<=$max;$i++) $choices[]=['text'=>(string)$i,'value'=>(string)$i];
     if ($paid) {
-        $product=$add('product','Admission per person',['inputType'=>'singleproduct','basePrice'=>number_format(money_cents($fee)/100,2,'.',''),'disableQuantity'=>true]);
+        $product=$add('product','Admission per person',wizard_product_options($next,money_cents($fee)));
         $mapping['quantity']=$add('quantity','Number of attendees',['inputType'=>'select','productField'=>(int)$product,'choices'=>$choices,'enableChoiceValue'=>true,'isRequired'=>true]);
     } else {
         $mapping['quantity']=$add('select','Number of attendees',['choices'=>$choices,'enableChoiceValue'=>true,'isRequired'=>true]);
@@ -291,6 +327,7 @@ function wizard_payment_ready(array $settings,array $form): bool {
 }
 function wizard_payment_errors(array $settings,array $form): array {
     $errors=[];
+    if (wizard_pricing_plan($settings,$form)) $errors[]='Repair the admission pricing field before opening registration.';
     if (!roster_mapping_valid($settings,$form)) $errors[]='One or more registration field mappings are missing. Review the generated form fields.';
     if (advance_policy($settings)) {
         if (!reservation_deadline($settings) || !event_datetime($settings['start']) || $settings['payment_deadline']>=$settings['start']) $errors[]='Set a valid advance-payment deadline before the event.';
@@ -538,6 +575,37 @@ add_action('admin_post_convivia_add_billing_address',function(){
     wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
 });
 
+add_action('admin_post_convivia_repair_pricing',function(){
+    if (!current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
+    $id=absint(door_post('event_id'));check_admin_referer('convivia_repair_pricing_'.$id);
+    $error=static function(string $message) use ($id) {admin_action_error($message,$id,false,'cv-registration-form');};
+    if (!roster_event($id) || !wizard_support()) $error('Event or Gravity Forms unavailable.');
+    $settings=event_settings($id);$fid=(int)$settings['form_id'];
+    if (!$fid || (int)get_post_meta($id,'_convivia_generated_form',true)!==$fid || shared_form($id,$fid) || in_array(lifecycle_status($settings),['completed','archived'],true)) $error('This form cannot be updated safely.');
+    $old=\GFAPI::get_form($fid);$new=is_array($old)?wizard_pricing_plan($settings,$old):null;
+    if (!$new || !roster_mapping_valid($settings,$old)) $error('Close registration and review the admission product. No changes made.');
+    foreach (['active','spam','trash'] as $status) {
+        $count=\GFAPI::count_entries($fid,['status'=>$status]);
+        if ($count!==0 && $count!=='0') $error('Entries already exist. Review the pricing field manually before making changes. No changes made.');
+    }
+    $result=\GFAPI::update_form($new);$saved=\GFAPI::get_form($fid);
+    $ok=!is_wp_error($result) && $result && is_array($saved) && empty($saved['is_active']) && roster_mapping_valid($settings,$saved) && !wizard_pricing_plan($settings,$saved);
+    if ($ok) {
+        $expected=array_map(fn($field)=>(string)$field->id,$new['fields']);
+        $actual=array_map(fn($field)=>(string)$field->id,$saved['fields']);
+        $ok=$expected===$actual;
+        foreach ($new['fields'] as $i=>$target) if (($target->type??'')==='product') {
+            $actualProduct=$saved['fields'][$i]??null;
+            $ok=$ok && ($actualProduct->basePrice??'')===$target->basePrice && array_map('strval',array_column($actualProduct->inputs??[],'id'))===array_map('strval',array_column($target->inputs,'id'));
+        }
+    }
+    if (!$ok) {
+        $rollback=\GFAPI::update_form($old);
+        $error(is_wp_error($rollback)||!$rollback?'Pricing repair could not be saved or restored. Keep registration closed and review the form.':'Pricing repair could not be saved. The prior form was restored.');
+    }
+    wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
+});
+
 function wizard_event_panel(int $id,array $settings): void {
     if (empty($settings['generated_form'])) return;
     $fid=(int)$settings['form_id']; $form=wizard_support()?\GFAPI::get_form($fid):null;
@@ -548,6 +616,11 @@ function wizard_event_panel(int $id,array $settings): void {
     if (!$active && advance_policy($settings) && reservation_deadline($settings)<=time()) $errors[]='The advance-payment deadline has passed. Set a future deadline before opening registration.';
     printf('<p><strong>%s</strong></p><p><a class="button" href="%s">Edit form / preview</a></p>',$active?'Active':'Inactive draft',esc_url(admin_url('admin.php?page=gf_edit_forms&id='.$fid)));
     if (money_cents($settings['fee'])>0) {
+        if (!$active && wizard_pricing_plan($settings,$form) && !in_array(lifecycle_status($settings),['completed','archived'],true)) {
+            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_repair_pricing"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+            wp_nonce_field('convivia_repair_pricing_'.$id);
+            echo '<p>Repair the native admission product inputs on this unused form. The admission price, quantity field, form ID and Square feed remain unchanged.</p><button class="button">Repair admission pricing</button></form>';
+        }
         echo '<div id="cv-payment-policy"><h3>Payment policy</h3>';
         if (advance_policy($settings)) printf('<p><strong>Advance payment required.</strong> %s</p>',esc_html(wizard_policy_text($settings)));
         else echo '<p>Payment at the event is allowed.</p>';
