@@ -24,7 +24,7 @@ add_action('admin_menu',function(){add_submenu_page('convivia','Events','Events'
 require __DIR__.'/../convivia.php';
 run_menu();
 check(isset($top['convivia']),'administrator parent exists');
-check($sub['convivia']===['convivia','edit.php?post_type=convivia_event','convivia-registrations','convivia-communications','convivia-event-day'],'dashboard first, then events, registrations, communications, event day');
+check($sub['convivia']===['convivia','edit.php?post_type=convivia_event','convivia-registrations','convivia-communications','convivia-event-day','convivia-characters'],'dashboard first, then events, registrations, communications, event day');
 $admin=false;run_menu();
 check(!isset($top['convivia']) && isset($top['convivia-event-day']) && empty($sub['convivia']),'volunteer gets event day only');
 echo "Menu ordering tests passed.\n";
