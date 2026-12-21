@@ -23,6 +23,8 @@ jobs:
         run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
       - name: Verify release metadata
         run: php tests/release-data.php
+      - name: Verify event settings
+        run: php tests/event-settings.php
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
@@ -41,7 +43,7 @@ jobs:
       - name: Build and verify zip
         run: |
           mkdir convivia
-          cp convivia.php github-updates.php README.md convivia/
+          cp convivia.php github-updates.php events.php README.md convivia/
           zip -qr convivia.zip convivia
           unzip -t convivia.zip
       - name: Prepare draft release
