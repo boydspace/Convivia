@@ -193,7 +193,7 @@ function dashboard_home(): void {
     $page=isset($_GET['event_page']) && is_scalar($_GET['event_page'])?max(1,absint($_GET['event_page'])):1;
     $max=max(1,(int)ceil(count($groups[$bucket])/DASHBOARD_PAGE_SIZE)); $page=min($page,$max);
     echo '<div class="wrap cv-dashboard"><div class="cv-header"><div><h1>'.esc_html__('Convivia','convivia').'</h1><p>'.esc_html__('Parish event management','convivia').'</p></div>';
-    printf('<a class="button button-primary cv-create" href="%s">%s</a></div>',esc_url(admin_url('post-new.php?post_type='.EVENT_TYPE)),esc_html__('Add event','convivia'));
+    printf('<a class="button button-primary cv-create" href="%s">%s</a></div>',esc_url(add_query_arg(['page'=>'convivia','setup'=>'1'],admin_url('admin.php'))),esc_html__('Add event','convivia'));
     if (!class_exists('\GFAPI')) echo '<div class="notice notice-warning inline"><p>'.esc_html__('Gravity Forms is not active. Event settings remain available, but registration and payment data cannot be loaded.','convivia').'</p></div>';
     echo '<div class="cv-overview">';
     dashboard_stat(__('Upcoming and planning','convivia'),number_format_i18n(count($groups['upcoming'])));
@@ -224,6 +224,7 @@ function dashboard_event($event): void {
     echo '</div>'; dashboard_lifecycle_badge($settings); echo '</div>';
     if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>'.esc_html__('Event status updated.','convivia').'</p></div>';
     dashboard_event_links($id);
+    wizard_event_panel($id,$settings);
     printf('<p><a class="button button-primary" href="%s">%s</a></p>',esc_url(party_url($id)),esc_html__('Manage individual attendees','convivia'));
     echo '<div class="cv-detail-grid"><section class="cv-panel"><h2>'.esc_html__('Registration overview','convivia').'</h2>';
     if ($metrics['state']==='ready') {
@@ -275,6 +276,7 @@ function dashboard_event($event): void {
 
 function dashboard(): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'),'', ['response'=>403]);
+    if (isset($_GET['setup']) && $_GET['setup']==='1') {render_event_setup();return;}
     $id=isset($_GET['event_id']) && is_scalar($_GET['event_id'])?absint($_GET['event_id']):0;
     if (!$id) { dashboard_home();return; }
     $event=roster_event($id);
