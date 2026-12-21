@@ -33,6 +33,8 @@ jobs:
         run: php tests/event-day.php
       - name: Verify admin menu order
         run: php tests/menu.php
+      - name: Verify dashboard and lifecycle logic
+        run: php tests/dashboard.php
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
@@ -51,7 +53,7 @@ jobs:
       - name: Build and verify zip
         run: |
           mkdir convivia
-          cp convivia.php github-updates.php events.php registrations.php communications.php event-day.php event-day.js event-day.css README.md convivia/
+          cp convivia.php github-updates.php events.php registrations.php communications.php event-day.php event-day.js event-day.css dashboard.php dashboard.css README.md convivia/
           zip -qr convivia.zip convivia
           unzip -t convivia.zip
       - name: Prepare draft release
