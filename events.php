@@ -6,7 +6,7 @@ const EVENT_META = '_convivia_settings';
 
 function event_defaults(): array {
     return ['start' => '', 'end' => '', 'location' => '', 'capacity' => '',
-        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => []];
+        'fee' => '', 'registration_url' => '', 'form_id' => 0, 'mapping' => [], 'attendee_list_field' => ''];
 }
 
 function event_settings(int $id): array {
@@ -25,6 +25,7 @@ function mapping_labels(): array {
         'phone' => __('Phone', 'convivia'),
         'quantity' => __('Number of guests', 'convivia'),
         'notes' => __('Registration notes', 'convivia'),
+        'payment_method' => __('Preferred payment method', 'convivia'),
     ];
 }
 
@@ -59,6 +60,22 @@ function gf_field_choices(array $form): array {
     return $choices;
 }
 
+/** Only multi-column List fields with recognizable participant headers are eligible. */
+function group_list_choices(array $form): array {
+    $out = [];
+    foreach ($form['fields'] ?? [] as $field) {
+        if (!is_object($field) || ($field->type ?? '') !== 'list' || empty($field->enableColumns)) continue;
+        $labels = [];
+        foreach ($field->choices ?? [] as $choice) {
+            if (is_array($choice) && is_string($choice['text'] ?? null)) $labels[] = strtolower(trim($choice['text']));
+        }
+        if (!in_array('first name', $labels, true) || !in_array('last name', $labels, true) || count($labels) !== count(array_unique($labels))) continue;
+        $id=(string)($field->id??'');
+        if (preg_match('/^[1-9]\d*$/D',$id)) $out[$id]=(string)($field->label??'Attendees').' (#'.$id.')';
+    }
+    return $out;
+}
+
 /** Validate without modifying the Gravity Forms definition or submissions. */
 function sanitize_event_settings(array $input, array $old, ?array $forms): array {
     $out = $old;
@@ -85,11 +102,11 @@ function sanitize_event_settings(array $input, array $old, ?array $forms): array
     if ($forms !== null && array_key_exists('form_id', $input)) {
         $form_id = $value('form_id');
         if ($form_id === '0') {
-            $out['form_id'] = 0; $out['mapping'] = [];
+            $out['form_id'] = 0; $out['mapping'] = []; $out['attendee_list_field'] = '';
         } elseif (!preg_match('/^[1-9]\d*$/D', $form_id) || !isset($forms[(int) $form_id])) {
             $errors[] = 'form';
         } elseif ((int) $form_id !== (int) $old['form_id']) {
-            $out['form_id'] = (int) $form_id; $out['mapping'] = [];
+            $out['form_id'] = (int) $form_id; $out['mapping'] = []; $out['attendee_list_field'] = '';
         } else {
             $choices = gf_field_choices($forms[(int) $form_id]);
             $submitted = $input['mapping'] ?? [];
@@ -103,6 +120,16 @@ function sanitize_event_settings(array $input, array $old, ?array $forms): array
                     $mapping[$key] = $selected;
                 }
                 if (!in_array('mapping', $errors, true)) $out['mapping'] = $mapping;
+            }
+            if (array_key_exists('attendee_list_field', $input)) {
+                $list=$value('attendee_list_field');
+                if ($list==='' || (isset(group_list_choices($forms[(int)$form_id])[$list]) && !empty($out['mapping']['quantity'])))
+                    $out['attendee_list_field']=$list;
+                else $errors[]='attendee_list';
+            }
+            if ($out['attendee_list_field']!=='' && empty($out['mapping']['quantity'])) {
+                $out['mapping']=$old['mapping'];
+                $errors[]='attendee_list';
             }
         }
     }
@@ -172,7 +199,14 @@ function event_registration_box($post): void {
         foreach ($choices as $field_id => $field_label) printf('<option value="%s"%s>%s</option>', esc_attr($field_id), selected($selected, $field_id, false), esc_html($field_label));
         echo '</select></td></tr>';
     }
-    echo '</table><p class="description">' . esc_html__('These connections populate the private registration roster. Convivia does not change the form, send email, or process a payment.', 'convivia') . '</p>';
+    echo '</table>';
+    $lists=group_list_choices($forms[$id]); $list=$settings['attendee_list_field'];
+    echo '<h3>'.esc_html__('Individual attendees','convivia').'</h3><p><label for="convivia-attendee-list">'.esc_html__('Gravity Forms attendee list','convivia').'</label></p>';
+    echo '<select id="convivia-attendee-list" name="convivia_event[attendee_list_field]"><option value="">'.esc_html__('Manual attendee entry','convivia').'</option>';
+    if ($list!=='' && !isset($lists[$list])) printf('<option value="%s" selected>%s</option>',esc_attr($list),esc_html__('Previously selected list is unavailable','convivia'));
+    foreach ($lists as $field_id=>$label) printf('<option value="%s"%s>%s</option>',esc_attr($field_id),selected($list,$field_id,false),esc_html($label));
+    echo '</select><p class="description">'.esc_html__('Use a multi-column Gravity Forms List field with First name, Last name, Email, Dietary restrictions, and Couple code as column labels (only the first two are required). Map Number of guests too. Each list row represents one attendee, including the purchaser if attending. Convivia checks that the row count matches the registration quantity.','convivia').'</p>';
+    echo '<p class="description">'.esc_html__('These connections populate the private registration roster. Convivia does not change the form, send email, or process a payment.','convivia').'</p>';
 }
 
 add_action('save_post_' . EVENT_TYPE, function ($post_id) {
