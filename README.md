@@ -2,7 +2,17 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.7.0 separates registration payments from individual attendee rosters and adds check recording.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.8.0 adds guided creation of a dedicated Gravity Forms registration form.** Event details and mappings are private administrator-only records. Existing manually mapped forms and entries are not modified.
+ 
+## Guided event setup
+1. Activate Gravity Forms, then choose **Convivia > Dashboard > Add event**.
+2. Enter the event, per-person USD fee (zero for free events), capacity target, party size (up to ten) and available payment methods.
+3. Convivia generates an inactive form with a purchaser contact, quantity-linked admission price, conditional individual attendee fields, dietary restrictions, couple codes and a payment selection. Each attendee is mapped automatically to the individual roster.
+4. Open the event's Registration form panel. Review the form using Gravity Forms and preview it. If Square is selected, install and connect the official Square add-on, add its card field and configure one active feed charging the form total. Both the card field and feed must be conditional on the online payment choice. The Convivia activation action checks the feed structure; it does not authenticate or verify the Square account.
+5. Test the form (including payment choices in a test environment) and activate it from the event panel once ready. Copy the generated shortcode to the event page (e.g., YOOtheme). Inactive forms are not open for registration. The event lifecycle remains a separate planning status.
+6. Manage individual attendees through the existing roster. Couple codes only pair two people within the same registration, and are optional. Manual editing remains available.
+
+Capacity is informational, not a hard registration limit. Generated price and field mappings are protected in Convivia's manual event editor. Do not alter generated pricing or mapped fields in Gravity Forms without reviewing the consequences. Square checkout and generated form rendering need integration testing with the installed licensed Gravity Forms and Square add-on before production use.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -55,7 +65,7 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - For group data, add a multi-column Gravity Forms List field with First name and Last name columns and optional Email, Dietary restrictions, and Couple code columns. Map that List field and the guest quantity. Each row represents one attendee (include the purchaser only if attending). Use a shared simple couple code such as A for exactly two people in the same registration; codes are scoped to the registration, not the event.
 - Valid attendee lists appear automatically in the view. Use Save all complete form attendee lists to persist them, or Edit party to enter/correct each guest manually. With no List field mapped, multi-person rosters start with blank attendee slots rather than assuming the purchaser is a guest. A single-guest registration can prefill the primary contact for review.
 - Saved rosters are local, revision-checked and never overwritten by bulk imports. If the registered quantity changes after saving, the record is flagged rather than silently dropping or adding people. More attendee rows than registered quantity are blocked until the GF entry is corrected. Limits: 100 attendees per registration and 1,000 active registrations per event.
-- Map Preferred payment method to a field with card/online, cash or check choices, if desired. Set Gravity Forms/Square conditional payment feeds yourself. Convivia does not create a public form or validate the public form before payment in this release. It checks quantity and list consistency when viewing/importing the roster.
+- Map Preferred payment method to a field with card/online, cash or check choices, if desired. Set Gravity Forms/Square conditional payment feeds yourself. Manual mappings are reviewed when viewing/importing the roster; the guided setup adds pre-submission checks for generated forms only.
 - On receipt, record cash or check (optional check number, no bank or routing data) for the group. Existing cash records retain their method, checks are distinguished in ledger history and dashboard, and the unique active payment constraint prevents multiple offline records for the same registration. Received checks are not verified as cleared. Email payment filters consider both cash and check records paid.
 - Individual attendee records are groundwork for upcoming character assignments and individual arrival tracking. Existing communications and check-in still operate at the registration/party level in this release.
 
