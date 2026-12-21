@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.6.0 adds a new event dashboard and management workspace.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.7.0 separates registration payments from individual attendee rosters and adds check recording.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -50,6 +50,15 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - Capacity is informational and requires valid guest quantities. Dashboard scans are limited to 1,000 active entries per event; eight events are displayed per page.
 - Duplicate as new event creates a planning draft with location, capacity and fee only. New dates, a separate form and a new registration URL must be configured. No attendees, payments, email campaigns or check-ins are copied.
 
+## Group registrations and attendees
+- The primary Gravity Forms entry is a registration/payment record. Its mapped quantity is the number of guests. Convivia provides a separate Attendees view from the event overview or registration roster.
+- For group data, add a multi-column Gravity Forms List field with First name and Last name columns and optional Email, Dietary restrictions, and Couple code columns. Map that List field and the guest quantity. Each row represents one attendee (include the purchaser only if attending). Use a shared simple couple code such as A for exactly two people in the same registration; codes are scoped to the registration, not the event.
+- Valid attendee lists appear automatically in the view. Use Save all complete form attendee lists to persist them, or Edit party to enter/correct each guest manually. With no List field mapped, multi-person rosters start with blank attendee slots rather than assuming the purchaser is a guest. A single-guest registration can prefill the primary contact for review.
+- Saved rosters are local, revision-checked and never overwritten by bulk imports. If the registered quantity changes after saving, the record is flagged rather than silently dropping or adding people. More attendee rows than registered quantity are blocked until the GF entry is corrected. Limits: 100 attendees per registration and 1,000 active registrations per event.
+- Map Preferred payment method to a field with card/online, cash or check choices, if desired. Set Gravity Forms/Square conditional payment feeds yourself. Convivia does not create a public form or validate the public form before payment in this release. It checks quantity and list consistency when viewing/importing the roster.
+- On receipt, record cash or check (optional check number, no bank or routing data) for the group. Existing cash records retain their method, checks are distinguished in ledger history and dashboard, and the unique active payment constraint prevents multiple offline records for the same registration. Received checks are not verified as cleared. Email payment filters consider both cash and check records paid.
+- Individual attendee records are groundwork for upcoming character assignments and individual arrival tracking. Existing communications and check-in still operate at the registration/party level in this release.
+
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
 - A version tag matching the plugin header (e.g. `v0.1.0`) creates a tested ZIP and a draft release.
@@ -62,5 +71,6 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 3. Notifications, editable templates, filtered and scheduled event reminders (implemented).
 4. Event day, walk-ins, check-in and attendance CSV export (implemented).
 5. Event dashboard, lifecycle and duplication (implemented).
+6. Group attendee rosters and cash/check recording (implemented).
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.
