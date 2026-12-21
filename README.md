@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.5.0 adds event-day check-in, walk-ins and attendance export.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.6.0 adds a new event dashboard and management workspace.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -43,6 +43,13 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 - Administrators can download an attendance CSV including active registrations, payment and check-in information, and unmatched active check-ins. It includes personal data; store securely. The export guards spreadsheet formula-like values.
 - Event day is online-only and is limited to 1,000 active entries. Capacity remains informational; staff are responsible for admission rules. No payment is actually processed by this screen.
 
+## Dashboard
+- Convivia opens a dashboard with upcoming/planning, past and archived event views. Each event has a management page with direct links to its settings, registration roster, communications and event-day workspace.
+- The event status (Planning, Registration open, Registration closed, Completed, Archived) is organizational only. Changing it does not modify the public Gravity Forms form, stop a queued email, or delete event records. Existing events start in Planning.
+- Registration and payment summaries use active entries and the local cash ledger; incomplete scans or unavailable integrations are labeled instead of showing false zeroes. Confirmed USD subtotals exclude refunds, ambiguous states, conflicts, non-USD and unmatched records. They are not settlement or bank reconciliation totals.
+- Capacity is informational and requires valid guest quantities. Dashboard scans are limited to 1,000 active entries per event; eight events are displayed per page.
+- Duplicate as new event creates a planning draft with location, capacity and fee only. New dates, a separate form and a new registration URL must be configured. No attendees, payments, email campaigns or check-ins are copied.
+
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
 - A version tag matching the plugin header (e.g. `v0.1.0`) creates a tested ZIP and a draft release.
@@ -54,5 +61,6 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 2. Registration roster, Gravity Forms payment visibility and auditable one-click cash records (implemented).
 3. Notifications, editable templates, filtered and scheduled event reminders (implemented).
 4. Event day, walk-ins, check-in and attendance CSV export (implemented).
+5. Event dashboard, lifecycle and duplication (implemented).
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.
