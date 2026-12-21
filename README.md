@@ -2,7 +2,7 @@
 
 Parish event and registration management for WordPress.
 
-**Version 0.2.0 adds event configuration and Gravity Forms field mapping.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
+**Version 0.3.0 adds a private registration roster and local cash reconciliation.** Event details and mappings are private administrator-only records. Convivia does not modify Gravity Forms, Square, existing entries, notifications, or live registration workflows.
 
 ## Requirements
 - WordPress 6.4 or newer
@@ -17,7 +17,15 @@ Install the attached `convivia.zip` asset from a published GitHub release. Enabl
 3. Select the appropriate existing fields for contact and guest information, then save again.
 4. The registration URL, capacity, and USD fee are informational; set actual pricing and registration rules in Gravity Forms.
 
-Form changes clear the previous mapping. When Gravity Forms is disabled, existing mappings are retained. Registration entry views and payment reconciliation are planned for a later release.
+Form changes clear the previous mapping. When Gravity Forms is disabled, existing mappings are retained. Open Convivia > Registrations and choose an event to view its live Gravity Forms entries. A dedicated form per event is required; the roster blocks shared forms.
+
+## Registration and payment reconciliation
+- The roster reads active entries directly from Gravity Forms and uses entry payment metadata (including from the Square add-on). It does not contact Square or edit entry payments.
+- Map a quantity field for group registrations. Without it, each entry counts as one guest. Invalid quantities or incomplete entry scans suppress the remaining capacity figure.
+- Record cash only after receiving it. The amount is the configured USD fee per guest multiplied by the guest quantity; change incorrect event details before recording. Pending, authorized, processing, refunded and other ambiguous payment states cannot be recorded as cash.
+- Cash data is stored in a private per-site database ledger with administrator IDs and UTC timestamps. Duplicate active records are blocked by a database unique key. Reversal preserves the original record and never sends a refund. If an online payment later arrives, the roster flags the conflict.
+- The history remains available if Gravity Forms is unavailable or the form changes. A recorded cash payment is not written to Gravity Forms; existing confirmation emails and payment feeds remain unchanged.
+- Capacity is informational and counts active entries, including unpaid registrations. This release does not enforce capacity or collect payments.
 
 ## Development
 - PHP syntax and release metadata tests run on pull requests and main.
@@ -27,7 +35,7 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 
 ## Roadmap
 1. Event settings and configurable Gravity Forms mapping (implemented).
-2. Payment reconciliation, one-click cash acceptance and auditable status transitions.
+2. Registration roster, Gravity Forms payment visibility and auditable one-click cash records (implemented).
 3. Notifications and templates, reminders, capacity, check-in and exports.
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.

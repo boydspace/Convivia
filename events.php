@@ -170,7 +170,7 @@ function event_registration_box($post): void {
         foreach ($choices as $field_id => $field_label) printf('<option value="%s"%s>%s</option>', esc_attr($field_id), selected($selected, $field_id, false), esc_html($field_label));
         echo '</select></td></tr>';
     }
-    echo '</table><p class="description">' . esc_html__('These connections are stored for future registration management. Convivia does not change the form, send email, or process a payment.', 'convivia') . '</p>';
+    echo '</table><p class="description">' . esc_html__('These connections populate the private registration roster. Convivia does not change the form, send email, or process a payment.', 'convivia') . '</p>';
 }
 
 add_action('save_post_' . EVENT_TYPE, function ($post_id) {
