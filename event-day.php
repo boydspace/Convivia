@@ -189,7 +189,7 @@ function door_post(string $key): string {
 function door_redirect(int $event_id,string $notice,int $entry_id=0,string $detail=''): void {
     if (($_SERVER['HTTP_X_CONVIVIA_AJAX']??'')==='1' && door_access() && door_event($event_id)) {
         ob_start();door_workspace($event_id);$html=ob_get_clean();
-        wp_send_json(['ok'=>!in_array($notice,['error','walkin-error','walkin-roster-review','ticket-invalid','ticket-used','ticket-review'],true),'message'=>door_notice_text($notice).($detail!==''?' ' . $detail:''),'html'=>$html,'entry_id'=>$entry_id]);
+        wp_send_json(['ok'=>!in_array($notice,['error','walkin-error','walkin-roster-review','ticket-invalid','ticket-used','ticket-review'],true),'message'=>door_notice_text($notice).($detail!==''?' ' . $detail:''),'html'=>$html,'entry_id'=>$entry_id,'welcome_name'=>in_array($notice,['checked','individual-checked'],true)?$detail:'']);
     }
     $url=add_query_arg('door_notice',$notice,door_url($event_id));
     if ($entry_id) $url.='#convivia-arrival-'.$entry_id;
@@ -267,6 +267,7 @@ function door_workspace(int $event_id): void {
     if (door_admin_access()) {
         $url=wp_nonce_url(add_query_arg(['action'=>'convivia_door_export','event_id'=>$event_id],admin_url('admin-post.php')),'convivia_door_export_'.$event_id);
         printf('<p><a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a></p>',esc_url($url),esc_html__('Export attendance CSV','convivia'),esc_url(roster_url($event_id)),esc_html__('Registration management','convivia'),esc_url(add_query_arg('print','1',door_url($event_id))),esc_html__('Printable attendee and character roster','convivia'));
+        printf('<p><a class="button" href="%s">Design and manage tickets</a></p>',esc_url(ticket_manager_url($event_id)));
     }
     echo '<div class="convivia-door-tools"><label for="convivia-arrival-search">'.esc_html__('Find an attendee','convivia').'</label><input id="convivia-arrival-search" type="search" autocomplete="off" placeholder="'.esc_attr__('Name or entry number','convivia').'"><label for="convivia-arrival-filter" class="screen-reader-text">'.esc_html__('Filter arrivals','convivia').'</label><select id="convivia-arrival-filter"><option value="all">'.esc_html__('All registrations','convivia').'</option><option value="waiting">'.esc_html__('Not checked in','convivia').'</option><option value="checked">'.esc_html__('Checked in','convivia').'</option><option value="review">'.esc_html__('Review payment or attendance','convivia').'</option></select><a class="button cv-door-refresh" href="'.esc_url(door_url($event_id)).'">'.esc_html__('Refresh','convivia').'</a></div>';
     echo '<p id="convivia-arrival-count" aria-live="polite"></p><div class="convivia-arrival-list">';

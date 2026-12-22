@@ -18,6 +18,7 @@ foreach (glob(dirname($plugin).'/*') as $file) {
 }
 require $plugin;
 if (!function_exists('Convivia\\ticket_code') || !is_file(dirname($plugin).'/ticket-qr-reader.js') || !is_file(dirname($plugin).'/ticket-scan.js') || !is_file(dirname($plugin).'/ticket-view.js')) {fwrite(STDERR,"Ticket runtime missing.\n");exit(1);}
+if (!function_exists('Convivia\\ticket_pdf_bytes') || !function_exists('Convivia\\ticket_manager_screen') || !is_file(dirname($plugin).'/ticket-admin.js')) {fwrite(STDERR,"PDF ticket designer missing.\n");exit(1);}
 if (!defined('Convivia\\VERSION') || !function_exists('Convivia\\welcome_panel') || !function_exists('Convivia\\workflow_mail_screen') || !function_exists('Convivia\\door_device_valid')) {
     fwrite(STDERR, "Packaged Convivia did not load its welcome module.\n");
     exit(1);

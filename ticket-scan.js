@@ -15,7 +15,8 @@
     };
     const frame = () => {
         if (!stream) return;
-        if (video.readyState>=2 && video.videoWidth && form.getAttribute('aria-busy')!=='true') {
+        const welcome=document.getElementById('cv-door-welcome');
+        if (video.readyState>=2 && video.videoWidth && form.getAttribute('aria-busy')!=='true' && (!welcome||welcome.hidden)) {
             try {
                 const scale=Math.min(1,800/Math.max(video.videoWidth,video.videoHeight));
                 canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));

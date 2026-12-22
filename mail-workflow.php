@@ -8,7 +8,7 @@ function workflow_mail_types(): array {
         'receipt_awaiting'=>['Payment required','Cash or check selected; payment not yet received','Registration contact','Payment required: {event}',"Hello {name},\n\nThank you for registering for {event}."],
         'receipt_review'=>['Registration received / payment review','Payment cannot be verified','Registration contact','Registration received: {event}',"Hello {name},\n\nThank you for registering for {event}."],
         'receipt_confirmed'=>['Payment confirmation','Full payment verified, online or recorded manually','Registration contact','Registration confirmed: {event}',"Hello {name},\n\nThank you for registering for {event}."],
-        'attendee_welcome'=>['Welcome email','Full payment verified','Every individual attendee',welcome_defaults()['subject'],welcome_defaults()['body']],
+        'attendee_welcome'=>['Welcome email + PDF ticket','Full payment verified','Every individual attendee',welcome_defaults()['subject'],welcome_defaults()['body']],
         'advance_unpaid'=>['Payment reminder','Before the payment deadline, if cash/check is still unpaid','Unpaid registration contact','Payment reminder for {event}',"Hello {name},\n\nOur records do not show a completed payment for {event}."]
     ];
 }
@@ -61,7 +61,7 @@ function workflow_mail_sample(string $kind,array $settings,string $title,array $
 }
 
 function workflow_mail_available(string $kind,array $settings): bool {
-    return advance_policy($settings) && ($kind!=='attendee_welcome'||!empty($settings['attendee_slots']));
+    return $kind==='attendee_welcome'?money_cents($settings['fee']??'')>0&&(!empty($settings['attendee_slots'])||!empty($settings['attendee_list_field'])):advance_policy($settings);
 }
 
 function workflow_mail_url(int $event,string $kind): string {
@@ -69,6 +69,7 @@ function workflow_mail_url(int $event,string $kind): string {
 }
 
 function workflow_mail_screen(int $event): void {
+    if (($_GET['ticket_manager']??'')==='1') {ticket_manager_screen($event);return;}
     $settings=event_settings($event);
     $types=workflow_mail_types();$edit=is_string($_GET['mail_edit']??null)?$_GET['mail_edit']:'';
     if (isset($types[$edit]) && workflow_mail_available($edit,$settings)) { workflow_mail_editor($event,$edit,$settings); return; }
@@ -102,6 +103,7 @@ function workflow_mail_editor(int $event,string $kind,array $settings): void {
     printf('<p><label><strong>Subject</strong><br><input name="subject" class="large-text" required maxlength="200" value="%s"></label></p>',esc_attr($config['subject']));
     printf('<p><label><strong>%s</strong><br><textarea name="body" class="large-text" rows="9" maxlength="10000" required>%s</textarea></label></p>',$kind==='attendee_welcome'?'Message':'Personal message',esc_textarea($config['body']));
     echo '<p class="description">Personalize with {name}, {event}, {date}, {location}, {registration_url}.</p>';
+    if ($kind==='attendee_welcome') echo '<p>The individual admission ticket PDF is attached automatically. <a href="'.esc_url(ticket_manager_url($event)).'">Design tickets</a>.</p>';
     if ($kind!=='attendee_welcome') echo '<p>Convivia adds the registration number, amount, and required payment information automatically after your message.</p>';
     echo '<p><button class="button button-primary" name="operation" value="save">Save email</button></p></form></div>';
     [$subject,$body]=workflow_mail_sample($kind,$settings,get_the_title($event),$config);
@@ -130,7 +132,7 @@ add_action('admin_post_convivia_workflow_mail',function(){
         [$subject,$body]=workflow_mail_sample($kind,$settings,get_the_title($event),$old);
         if (!mail_subject_valid('[TEST] '.$subject)||strlen($body)>20000) workflow_mail_redirect($event,$kind,'invalid');
         if (!set_transient($limit,1,30)) workflow_mail_redirect($event,$kind,'error');
-        try {$ok=wp_mail($address,'[TEST] '.$subject,"TEST EXAMPLE - no real registration or payment.\n\n".$body,['Content-Type: text/plain; charset=UTF-8']);} catch (\Throwable $e) {$ok=false;}
+        $file='';try {if($kind==='attendee_welcome')$file=ticket_pdf_temp($event,['name'=>'Alex Example','quantity'=>1],$settings,'');$ok=wp_mail($address,'[TEST] '.$subject,"TEST EXAMPLE - no real registration or payment.\n\n".$body,['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[]);} catch (\Throwable $e) {$ok=false;} finally {if($file)ticket_pdf_cleanup($file);}
         workflow_mail_redirect($event,$kind,$ok?'test_sent':'test_failed');
     }
     if (mail_post_text('operation')!=='save') workflow_mail_redirect($event,$kind,'error');

@@ -66,6 +66,17 @@
         status.textContent = message;
         status.classList.toggle('is-error', !ok);
     };
+    let welcomeTimer;
+    const welcome = name => {
+        let overlay = document.getElementById('cv-door-welcome');
+        if (!overlay) {
+            overlay=document.createElement('div');overlay.id='cv-door-welcome';overlay.className='cv-door-welcome';overlay.setAttribute('role','status');overlay.setAttribute('aria-live','assertive');
+            document.body.append(overlay);
+        }
+        overlay.textContent='Welcome '+name;
+        overlay.hidden=false;clearTimeout(welcomeTimer);
+        welcomeTimer=setTimeout(()=>{overlay.hidden=true;},2500);
+    };
     const setBusy = value => {
         busy = value;
         const el = workspace();
@@ -122,6 +133,7 @@
             const result = await response.json();
             if (result.html) replace(result.html, result.entry_id || before);
             report(result.message || 'Action not confirmed. Refresh to verify.', response.ok && result.ok === true);
+            if (ticket && response.ok && result.ok===true && typeof result.welcome_name==='string' && result.welcome_name) welcome(result.welcome_name);
         } catch (error) {
             report('The result is uncertain. Refresh the roster before trying again. No action was retried.', false);
         } finally {setBusy(false);if(ticket) form.querySelector('input[name="ticket_code"]').value='';}

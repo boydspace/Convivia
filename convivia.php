@@ -3,7 +3,7 @@
  * Plugin Name: Convivia
  * Plugin URI: https://github.com/boydspace/Convivia
  * Description: Parish event and registration management.
- * Version: 0.19.0
+ * Version: 0.20.0
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author: Andrew Boyd
@@ -15,7 +15,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/github-updates.php';
 
-const VERSION = '0.19.0';
+const VERSION = '0.20.0';
 const EVENT_TYPE = 'convivia_event';
 
 require_once __DIR__ . '/events.php';
@@ -31,6 +31,8 @@ require_once __DIR__ . '/characters.php';
 require_once __DIR__ . '/individual-day.php';
 require_once __DIR__ . '/door-portal.php';
 require_once __DIR__ . '/tickets.php';
+require_once __DIR__ . '/ticket-pdf.php';
+require_once __DIR__ . '/ticket-admin.php';
 require_once __DIR__ . '/workspace.php';
 
 add_action('init', function () {

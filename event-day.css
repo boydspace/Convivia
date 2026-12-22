@@ -92,4 +92,6 @@
 .cv-ticket-card h1{font-size:26px;line-height:1.2}.cv-ticket-card h2{font-size:22px;margin-bottom:4px}.cv-ticket-label{font-size:12px;font-weight:700;letter-spacing:.12em;color:#50575e}
 #cv-ticket-qr canvas{display:block;width:min(100%,300px);height:auto;image-rendering:pixelated;margin:16px auto}
 .cv-ticket-card details{margin-top:20px}.cv-ticket-card input{width:100%;margin-top:8px;font-size:12px}
+.cv-door-welcome{position:fixed;z-index:100000;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center;background:rgba(10,100,48,.95);color:#fff;font-size:clamp(32px,7vw,80px);font-weight:750;line-height:1.2;pointer-events:none;overflow-wrap:anywhere}
+.cv-door-welcome[hidden]{display:none!important}
 @media print{.cv-ticket-page{background:#fff;padding:0}.cv-ticket-card{border:none}.cv-ticket-card button,.cv-ticket-card details,.cv-ticket-scanner{display:none!important}}

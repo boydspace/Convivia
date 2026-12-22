@@ -16,7 +16,7 @@ function welcome_time($value): int {
 /** A new registration or a payment verified after opt-in, never a retroactive blast of old paid entries. */
 function welcome_eligible(array $entry,array $settings,?array $record,int $event,array $config): bool {
     $enabled=(int)($config['enabled_at']??0);
-    if (!$enabled || !advance_policy($settings) || in_array($settings['lifecycle']??'planning',['completed','archived'],true) || reservation_state($entry,$settings,$record,$event)!=='confirmed') return false;
+    if (!$enabled || !money_cents($settings['fee']??'') || in_array($settings['lifecycle']??'planning',['completed','archived'],true) || reservation_state($entry,$settings,$record,$event)!=='confirmed') return false;
     $paid=$record?welcome_time($record['recorded_at']??''):welcome_time($entry['payment_date']??'');
     return max(welcome_time($entry['date_created']??''),$paid)>$enabled;
 }
@@ -94,9 +94,10 @@ add_action(MAIL_HOOK,function(){
         if (empty($config['enabled_at'])) continue;
         $context=mail_context($eventId);if (!$context || !ensure_party_table()) continue;
         [$settings,$cash]=$context;$form=(int)$settings['form_id'];$entries=mail_entries($form);$saved=party_saved_rows($eventId,$form);
-        if ($entries===null || $saved===null) continue;
+        if ($entries===null || $saved===null || !ticket_event_open($settings,time())) continue;
         foreach ($entries as $entry) {
             $id=(int)$entry['id'];if (!welcome_eligible($entry,$settings,$cash[$id]??null,$eventId,$config)) continue;
+            if (!ticket_people($entry,$settings,$saved[$id]??null)) continue;
             foreach (welcome_people($entry,$settings,$saved[$id]??null) as $slot=>$person) {
                 $token=welcome_token($eventId,$form,$id,$slot);
                 if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $campaigns WHERE token=%s",$token))) continue;

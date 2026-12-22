@@ -187,7 +187,7 @@ function mail_state_label(string $state): string {
 }
 
 function mail_audience_label(string $audience): string {
-    return ['receipt_confirmed'=>'Payment confirmed - registration contact','receipt_awaiting'=>'Cash/check instructions - registration contact','receipt_review'=>'Payment review - registration contact','attendee_welcome'=>'Welcome - individual attendee','admission_ticket'=>'Admission ticket','advance_unpaid'=>'Automatic payment reminder - registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
+    return ['receipt_confirmed'=>'Payment confirmed - registration contact','receipt_awaiting'=>'Cash/check instructions - registration contact','receipt_review'=>'Payment review - registration contact','attendee_welcome'=>'Welcome - individual attendee','admission_ticket'=>'Retired ticket link','admission_resend'=>'Admission ticket resend','advance_unpaid'=>'Automatic payment reminder - registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
 }
 
 function mail_local_date(string $value): string {
@@ -380,7 +380,8 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     if (!$context || !is_array($entry)) return false;
     [$settings,$cash]=$context;
     $id=(int)$row['entry_id'];
-    if ($row['audience']==='admission_ticket') return ticket_email_row_valid($row,$settings,$cash[$id]??null,$entry);
+    if ($row['audience']==='admission_resend') return ticket_resend_person($row,$settings,$cash[$id]??null,$entry)!==null;
+    if ($row['audience']==='admission_ticket') return false;
     if ($row['audience']==='attendee_welcome') return welcome_still_eligible($row,$settings,$cash[$id]??null,$entry);
     $eligible=in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)
         ? receipt_kind($entry,$settings,$cash[$id]??null,(int)$row['event_id'])===$row['audience'] && ($row['token']??'')===receipt_token((int)$row['event_id'],(int)$row['form_id'],$id,$row['audience'])
@@ -549,8 +550,17 @@ add_action(MAIL_HOOK,function () {
         if (!mail_still_eligible($row,$context,$entry)) $state='skipped';
         else {
             if (in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)) [$row['subject'],$row['body']]=workflow_payment_message($row['audience'],$entry,$context[0],get_the_title((int)$row['event_id']),(int)$row['event_id']);
-            try { $state=!mail_subject_valid($row['subject'])||strlen($row['body'])>20000?'failed':(wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed'); }
-            catch (\Throwable $e) { $state='unknown'; }
+            $file='';$state='failed';$sending=false;
+            try {
+                if (in_array($row['audience'],['attendee_welcome','admission_resend'],true)) {
+                    $event=(int)$row['event_id'];$settings=$context[0];$record=$context[1][(int)$row['entry_id']]??null;
+                    $file=ticket_mail_attachment($row,$entry,$settings,$record);
+                    if (!$file) throw new \RuntimeException('Ticket is no longer eligible.');
+                    if ($row['audience']==='attendee_welcome') $row['body'].="\n\nYour admission ticket is attached as a PDF. Please show its QR code at check-in.";
+                }
+                if(mail_subject_valid($row['subject'])&&strlen($row['body'])<=20000){$sending=true;$state=wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[])?'accepted':'failed';}
+            }
+            catch (\Throwable $e) { $state=$sending?'unknown':'failed'; } finally {if($file)ticket_pdf_cleanup($file);}
         }
         $wpdb->update($deliveries,['state'=>$state,'body'=>'','updated_at'=>current_time('mysql',true)],['id'=>$row['id'],'state'=>'sending']);
     }
