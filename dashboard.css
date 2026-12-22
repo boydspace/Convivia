@@ -102,3 +102,27 @@
 
 .cv-error-dialog{box-sizing:border-box;width:min(460px,calc(100% - 32px));border:1px solid #c3c4c7;border-radius:9px;padding:24px;background:#fff;color:#1d2327;box-shadow:0 12px 45px #0004;z-index:100000}.cv-error-dialog::backdrop{background:rgba(0,0,0,.45)}.cv-error-dialog h2{font-size:20px;margin:0 0 15px}.cv-error-dialog p{font-size:14px;line-height:1.6;margin:0 0 22px;overflow-wrap:anywhere}.cv-error-dialog form{text-align:right;margin:0}.cv-error-dialog .button{min-width:72px}.cv-error-fallback[hidden]{display:none!important}
 .cv-reservation-confirmed{color:#12752b}.cv-reservation-awaiting{color:#805600}.cv-reservation-review{color:#a02020}#cv-payment-policy{margin:16px 0;padding:15px;border:1px solid #dcdcde;border-radius:6px;scroll-margin-top:48px}
+
+/* Event workspace: daily operations first, separate configuration and closeout. */
+.cv-event-workspace{max-width:1220px}.cv-event-workspace .cv-back{margin:0 0 12px}.cv-event-workspace .cv-header{margin-bottom:18px}
+.cv-event-workspace .cv-event-nav{gap:4px;padding:0;margin-bottom:18px;border-bottom:1px solid #c3c4c7}
+.cv-event-workspace .cv-event-nav a{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:4px 4px 0 0;color:#50575e;padding:12px 13px}
+.cv-event-workspace .cv-event-nav a.active{color:#135e96;border-bottom-color:#2271b1;background:#fff}
+.cv-event-workspace .cv-event-nav a:hover,.cv-event-workspace .cv-event-nav a:focus-visible{background:#fff;color:#135e96}
+.cv-event-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.cv-event-kpis .cv-stat{padding:17px 18px;background:#fff;border:1px solid #dcdcde;border-radius:8px;gap:6px}
+.cv-event-kpis .cv-stat strong{font-size:28px;font-weight:650;line-height:1.2}.cv-event-kpis .cv-stat span{font-size:13px}.cv-event-kpis .cv-stat small{font-size:12px}
+.cv-compact-workspace{padding:0;border:0;background:transparent;margin:0 0 16px}.cv-compact-workspace .cv-next-action{margin:0 0 12px;padding:17px 20px}
+.cv-compact-workspace .cv-next-action h3{font-size:19px}.cv-compact-workspace .cv-next-action .button{flex-shrink:0}
+.cv-checklist-disclosure{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:0 16px}
+.cv-checklist-disclosure summary,.cv-payment-details summary{cursor:pointer;font-weight:600;font-size:15px;color:#1d2327;padding:13px 0;list-style:revert}
+.cv-checklist-disclosure summary>span{display:inline-flex;align-items:center;flex-wrap:wrap;gap:10px}.cv-checklist-disclosure summary small{font-size:12px;font-weight:400;color:#50575e}
+.cv-checklist-disclosure summary progress{float:right;width:min(22%,180px);height:10px;accent-color:#2271b1;margin-top:5px}
+.cv-checklist-disclosure[open] .cv-workflow-list{border-top:1px solid #dcdcde;padding:3px 0 6px}.cv-checklist-disclosure .cv-workflow-row{padding:12px 4px}
+.cv-overview-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-bottom:14px}.cv-information-card{padding:18px;display:flex;flex-direction:column;gap:12px}.cv-information-card p{margin:0}.cv-information-card .cv-capacity{margin:0}
+.cv-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.cv-card-heading h2{margin:0;font-size:17px}
+.cv-card-links{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:auto;padding-top:3px}.cv-card-links span{color:#50575e;font-size:12px}
+.cv-payment-details{padding:0 18px;margin:0 0 18px}.cv-payment-details[open]{padding-bottom:15px}.cv-payment-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:4px 0 12px}.cv-payment-breakdown .cv-stat strong{font-size:19px}
+.cv-setup-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}.cv-setup-layout .cv-workspace-extra{margin-top:0}.cv-setup-sidebar{display:grid;gap:14px}.cv-setup-sidebar .cv-panel{margin-top:0}.cv-event-workspace #cv-closeout{margin:0 0 16px}
+@media(max-width:1100px){.cv-event-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cv-setup-layout{grid-template-columns:1fr}}
+@media(max-width:760px){.cv-overview-grid{grid-template-columns:1fr}.cv-checklist-disclosure summary progress{float:none;display:block;width:100%;margin-top:8px}.cv-event-kpis .cv-stat{padding:14px}.cv-event-kpis .cv-stat strong{font-size:23px}.cv-compact-workspace .cv-next-action{gap:10px;padding:14px}.cv-event-workspace .cv-event-nav a{padding:9px 11px}.cv-payment-breakdown{grid-template-columns:1fr}}

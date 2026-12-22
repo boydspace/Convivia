@@ -441,7 +441,7 @@ function mail_reminder_panel(int $event): void {
     $settings=event_settings($event);$days=(int)($settings['payment_reminder_days']??0);$enabled=in_array($days,[1,2,3,7],true);
     echo '<section class="cv-mail-card"><div class="cv-mail-card-head"><h2>Unpaid registration reminder</h2>'.mail_badge($enabled).'</div><p>To registration contacts still waiting to pay by cash or check. Paid registrations are excluded.</p>';
     echo $enabled?'<p><strong>One reminder '.esc_html((string)$days).' '.($days===1?'day':'days').' before the payment deadline.</strong></p>':'<p>No automatic reminder is configured.</p>';
-    printf('<p><a class="button" href="%s">Manage payment deadline and reminder</a></p>',esc_url(dashboard_url($event).'#cv-payment-policy'));
+    printf('<p><a class="button" href="%s">Manage payment deadline and reminder</a></p>',esc_url(dashboard_view_url($event,'setup','cv-payment-policy')));
     printf('<p><a href="%s">Send a payment reminder manually</a></p></section>',esc_url(add_query_arg('template','payment',mail_url($event,'compose'))));
 }
 add_action('admin_post_convivia_receipt_settings',function(){

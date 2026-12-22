@@ -151,45 +151,45 @@ function workspace_next(array $plan,array $settings,array $facts,string $now): ?
 }
 function workspace_stage_url(int $id,string $key,array $settings,array $facts,string $action): string {
     if ($key==='details' || ($key==='open' && $action==='Set registration URL')) return get_edit_post_link($id,'raw');
-    if ($key==='open' && $action==='Manage registration' && $facts['form']==='active' && $settings['registration_url'] && in_array($facts['configuration'],['ready','reviewed'],true) && !in_array(lifecycle_status($settings),['registration_open','registration_closed','completed','archived'],true)) return dashboard_url($id).'#cv-event-status';
-    if ($key==='form' || $key==='open') return dashboard_url($id).'#cv-registration-form';
+    if ($key==='open' && $action==='Manage registration' && $facts['form']==='active' && $settings['registration_url'] && in_array($facts['configuration'],['ready','reviewed'],true) && !in_array(lifecycle_status($settings),['registration_open','registration_closed','completed','archived'],true)) return dashboard_view_url($id,'setup','cv-event-status');
+    if ($key==='form' || $key==='open') return dashboard_view_url($id,'setup','cv-registration-form');
     if (in_array($key,['characters','assign','email'],true)) return character_url($id);
     if ($key==='attendees') return party_url($id);
     if ($key==='day') return door_url($id);
-    return dashboard_url($id).'#cv-closeout';
+    return dashboard_view_url($id,'closeout','cv-closeout');
 }
 function workspace_badge(string $state): string {
     return ['done'=>'Complete','action'=>'Action needed','review'=>'Review','ready'=>'Ready','waiting'=>'Waiting','optional'=>'Not needed','unavailable'=>'Unavailable'][$state]??'Review';
 }
-function workspace_panel(int $id,array $settings,array $metrics,?array $mail): array {
-    $facts=workspace_snapshot($id,$settings,$metrics,$mail);$now=wp_date('Y-m-d\TH:i');
+function workspace_panel(int $id,array $settings,array $facts,string $now): void {
     $plan=workspace_plan($settings,$facts,$now);$next=workspace_next($plan,$settings,$facts,$now);
     $required=array_filter($plan,static fn($stage)=>$stage['state']!=='optional');
     $complete=count(array_filter($required,static fn($stage)=>$stage['state']==='done'));
-    echo '<section class="cv-workspace"><div class="cv-workspace-heading"><div><h2>Event checklist</h2><p>Follow the checklist or jump directly to any part of the event.</p></div>';
-    printf('<div class="cv-workflow-progress"><strong>%d of %d complete</strong><progress value="%d" max="%d" aria-label="Completed event tasks"></progress></div></div>',$complete,count($required),$complete,max(1,count($required)));
+    echo '<section class="cv-workspace cv-compact-workspace">';
     if ($next!==null) {
         $step=$plan[$next];
-        printf('<div class="cv-next-action"><div><span>Suggested next step</span><h3>%s</h3><p>%s</p></div><a class="button button-primary" href="%s">%s</a></div>',
+        printf('<div class="cv-next-action"><div><span>Next step</span><h3>%s</h3><p>%s</p></div><a class="button button-primary" href="%s">%s</a></div>',
             esc_html($step['title']),esc_html($step['detail']),esc_url(workspace_stage_url($id,$next,$settings,$facts,$step['action'])),esc_html($step['action']));
     } else {
         $finished=in_array(lifecycle_status($settings),['completed','archived'],true);
-        echo '<div class="cv-next-action"><div><h3>'.($finished?'Event closed out':'No immediate action needed').'</h3><p>'.($finished?'Review the live event summary below.':'Check back as registrations arrive.').'</p></div></div>';
+        echo '<div class="cv-next-action"><div><h3>'.($finished?'Event closed out':'No immediate action needed').'</h3><p>'.($finished?'Final totals are available in Closeout.':'Check back as registrations arrive.').'</p></div></div>';
     }
-    echo '<div class="cv-workflow-list">';
-    foreach ($plan as $key=>$stage) {
+    $attention=array_filter($required,static fn($stage)=>in_array($stage['state'],['action','review','unavailable'],true));
+    printf('<details class="cv-checklist-disclosure"><summary><span>Event checklist <small>%d of %d complete%s</small></span><progress value="%d" max="%d" aria-label="Completed event tasks"></progress></summary><div class="cv-workflow-list">',$complete,count($required),$attention?' / '.count($attention).' need attention':'',$complete,max(1,count($required)));
+    foreach ($required as $key=>$stage) {
         printf('<div class="cv-workflow-row%s"><span class="cv-step-icon dashicons %s" aria-hidden="true"></span><div class="cv-step-content"><strong>%s</strong><p>%s</p></div><span class="cv-step-badge cv-step-%s">%s</span><a href="%s">%s</a></div>',
             $next===$key?' cv-step-next':'',$stage['state']==='done'?'dashicons-yes-alt':($stage['state']==='optional'?'dashicons-minus':'dashicons-marker'),
             esc_html($stage['title']),esc_html($stage['detail']),esc_attr($stage['state']),esc_html(workspace_badge($stage['state'])),
             esc_url(workspace_stage_url($id,$key,$settings,$facts,$stage['action'])),esc_html($stage['action']));
     }
-    echo '</div><form class="cv-workflow-preference" method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_workspace_character_mode"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+    echo '</div></details></section>';
+}
+function workspace_character_mode_panel(int $id,array $facts): void {
+    echo '<section id="cv-event-type" class="cv-panel cv-workspace-extra"><h2>Event type</h2><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_workspace_character_mode"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_workspace_character_mode_'.$id);
     printf('<label><input type="checkbox" name="characters" value="1" %s> This event uses assigned characters</label> <button class="button">Save event type</button>',checked($facts['characters_enabled'],true,false));
     if (!empty($facts['characters']['roles'])) echo '<p class="description">Existing character roles keep character tasks enabled.</p>';
     echo '</form></section>';
-    if (empty($settings['generated_form'])) workspace_manual_panel($id,$settings,$facts);
-    return $facts;
 }
 function workspace_manual_panel(int $id,array $settings,array $facts): void {
     echo '<section id="cv-registration-form" class="cv-panel cv-workspace-extra"><h2>Registration form</h2>';
@@ -229,13 +229,13 @@ add_action('admin_post_convivia_workspace_character_mode',function(){
     $id=workspace_admin('character_mode');
     $mode=door_post('characters')==='1'?'1':'0';
     update_post_meta($id,'_convivia_character_event',$mode);
-    wp_safe_redirect(dashboard_url($id));exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-event-type'));exit;
 });
 add_action('admin_post_convivia_workspace_review_form',function(){
     $id=workspace_admin('review_form');$settings=event_settings($id);$facts=workspace_form($id,$settings);
     if (!empty($settings['generated_form']) || !$facts['manual_hash'] || !hash_equals($facts['manual_hash'],door_post('review_hash')) || door_post('reviewed')!=='1') admin_action_error('Form changed or was not reviewed. Refresh the event workspace.',$id);
     update_post_meta($id,'_convivia_form_review',$facts['manual_hash']);
-    wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-registration-form'));exit;
 });
 add_action('admin_post_convivia_workspace_complete',function(){
     $id=workspace_admin('complete');$settings=event_settings($id);
@@ -243,5 +243,5 @@ add_action('admin_post_convivia_workspace_complete',function(){
     if (door_post('reviewed')!=='1' || !workspace_can_close($settings,$facts,wp_date('Y-m-d\TH:i'))) admin_action_error('The event is not ready to close. Refresh the workspace and review its status.',$id);
     $ok=update_post_meta($id,'_convivia_lifecycle','completed');
     if (!$ok && get_post_meta($id,'_convivia_lifecycle',true)!=='completed') admin_action_error('Event status was not saved.',$id);
-    wp_safe_redirect(dashboard_url($id).'#cv-closeout');exit;
+    wp_safe_redirect(dashboard_view_url($id,'closeout','cv-closeout'));exit;
 });

@@ -467,7 +467,7 @@ add_action('admin_post_convivia_payment_policy',function(){
         $rollback=\GFAPI::update_form($old);
         $error(is_wp_error($rollback)||!$rollback?'Payment policy could not be saved or restored. Keep registration closed and review the form.':'Payment policy could not be saved. The previous form was restored.');
     }
-    wp_safe_redirect(dashboard_url($id).'#cv-payment-policy');exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-payment-policy'));exit;
 });
 
 /** Upgrade only the original, unused generated draft; keep unrelated field IDs. */
@@ -574,7 +574,7 @@ add_action('admin_post_convivia_upgrade_draft',function(){
         $rollback=\GFAPI::update_form($old);
         admin_action_error(is_wp_error($rollback)||!$rollback?'Upgrade and rollback failed. Keep the form inactive and review its settings.':'Upgrade was not completed. The previous draft was restored.',$id,false,'cv-registration-form');
     }
-    wp_safe_redirect(dashboard_url($id)); exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-registration-form')); exit;
 });
 
 add_action('admin_post_convivia_add_billing_address',function(){
@@ -604,7 +604,7 @@ add_action('admin_post_convivia_add_billing_address',function(){
         $rollback=\GFAPI::update_form($old);
         $error(is_wp_error($rollback)||!$rollback?'Billing address could not be added or restored. Keep registration closed and review the form.':'Billing address could not be added. The previous draft was restored.');
     }
-    wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-registration-form'));exit;
 });
 
 add_action('admin_post_convivia_repair_pricing',function(){
@@ -635,7 +635,7 @@ add_action('admin_post_convivia_repair_pricing',function(){
         $rollback=\GFAPI::update_form($old);
         $error(is_wp_error($rollback)||!$rollback?'Pricing repair could not be saved or restored. Keep registration closed and review the form.':'Pricing repair could not be saved. The prior form was restored.');
     }
-    wp_safe_redirect(dashboard_url($id).'#cv-registration-form');exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-registration-form'));exit;
 });
 
 function wizard_event_panel(int $id,array $settings): void {
@@ -705,5 +705,5 @@ add_action('admin_post_convivia_form_status',function(){
         $status=$open?'registration_open':'registration_closed';
         if (!update_post_meta($id,'_convivia_lifecycle',$status) && get_post_meta($id,'_convivia_lifecycle',true)!==$status) admin_action_error('Form availability changed, but the event status could not be updated. Review the workspace.',$id,false,'cv-registration-form');
     }
-    wp_safe_redirect(dashboard_url($id));exit;
+    wp_safe_redirect(dashboard_view_url($id,'setup','cv-registration-form'));exit;
 });

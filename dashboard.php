@@ -29,13 +29,25 @@ function event_sort_key(array $settings): string {
 function dashboard_url(int $id=0): string {
     return add_query_arg(['page'=>'convivia','event_id'=>$id],admin_url('admin.php'));
 }
+function dashboard_view($view): string {
+    return is_string($view) && in_array($view,['overview','setup','closeout'],true)?$view:'overview';
+}
+function dashboard_view_url(int $id,string $view='overview',string $section=''): string {
+    $view=dashboard_view($view);
+    $url=$view==='overview'?dashboard_url($id):add_query_arg(['page'=>'convivia','event_id'=>$id,'event_view'=>$view],admin_url('admin.php'));
+    return $url.($section!==''?'#'.$section:'');
+}
+function dashboard_section_view(string $section): string {
+    if (in_array($section,['cv-registration-form','cv-payment-policy','cv-event-status','cv-event-type'],true)) return 'setup';
+    return $section==='cv-closeout'?'closeout':'overview';
+}
 
 /** Return an authenticated administrator to their workspace with a one-time error dialog. */
 function admin_action_error(string $message,int $id=0,bool $setup=false,string $section=''): void {
     $token=wp_generate_password(20,false,false);
     $key='cv_error_'.get_current_user_id().'_'.$token;
     if (!set_transient($key,$message,5*MINUTE_IN_SECONDS)) wp_die(esc_html($message),'',['back_link'=>true]);
-    $url=dashboard_url($id && roster_event($id)?$id:0);
+    $url=dashboard_view_url($id && roster_event($id)?$id:0,dashboard_section_view($section));
     if ($setup) $url=add_query_arg('setup','1',$url);
     $url=add_query_arg('cv_error',$token,$url);
     if ($section!=='') $url.='#'.$section;
@@ -172,10 +184,10 @@ function dashboard_capacity(array $settings,array $metrics): void {
         esc_html($label),esc_html($remaining),esc_attr__('Registration capacity','convivia'),$capacity['percent']);
 }
 
-function dashboard_event_links(int $id): void {
+function dashboard_event_links(int $id,string $view='overview'): void {
     echo '<nav class="cv-event-nav" aria-label="Event tools">';
-    foreach (['Registrations'=>roster_url($id),'Attendees'=>party_url($id),'Characters'=>character_url($id),'Communications'=>mail_url($id),'Event day'=>door_url($id),'Settings'=>get_edit_post_link($id)] as $label=>$url)
-        printf('<a href="%s">%s</a>',esc_url($url),esc_html($label));
+    foreach (['Overview'=>[dashboard_view_url($id),'overview'],'Registrations'=>[roster_url($id),''],'Attendees'=>[party_url($id),''],'Characters'=>[character_url($id),''],'Communications'=>[mail_url($id),''],'Event day'=>[door_url($id),''],'Setup'=>[dashboard_view_url($id,'setup'),'setup'],'Closeout'=>[dashboard_view_url($id,'closeout'),'closeout']] as $label=>[$url,$key])
+        printf('<a href="%s"%s>%s</a>',esc_url($url),$key===$view?' class="active" aria-current="page"':'',esc_html($label));
     echo '</nav>';
 }
 
@@ -253,48 +265,75 @@ function dashboard_home(): void {
 }
 
 function dashboard_event($event): void {
-    $id=(int)$event->ID; $settings=event_settings($id); $metrics=dashboard_metrics($id,$settings); $mail=dashboard_mail($id);
-    echo '<div class="wrap cv-dashboard"><p><a href="'.esc_url(dashboard_url()).'">'.esc_html__('Back to dashboard','convivia').'</a></p><div class="cv-header"><div>';
-    printf('<h1>%s</h1><p>%s%s</p>',esc_html(get_the_title($event)),esc_html(dashboard_event_date($settings['start'])), $settings['location']?' / '.esc_html($settings['location']):'');
-    echo '</div>'; dashboard_lifecycle_badge($settings); echo '</div>';
-    if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>'.esc_html__('Event status updated.','convivia').'</p></div>';
-    dashboard_event_links($id);
-    $facts=workspace_panel($id,$settings,$metrics,$mail);
-    wizard_event_panel($id,$settings);
-    echo '<div class="cv-detail-grid"><section class="cv-panel"><h2>'.esc_html__('Registration overview','convivia').'</h2>';
-    if ($metrics['state']==='ready') {
-        echo '<div class="cv-overview">';
-        dashboard_stat(__('Registrations','convivia'),number_format_i18n($metrics['registrations']));
-        dashboard_stat(__('Known guests','convivia'),number_format_i18n($metrics['guests']),$metrics['unknown_qty']?__('Some quantities unknown','convivia'):'');
-        if (advance_policy($settings)) {
-            dashboard_stat('Confirmed seats',number_format_i18n($metrics['confirmed_guests']));
-            dashboard_stat('Provisional seats',number_format_i18n($metrics['pending_guests']));
-        }
-        dashboard_stat(__('Paid registrations','convivia'),number_format_i18n($metrics['paid']));
-        dashboard_stat(__('Payment unconfirmed','convivia'),number_format_i18n($metrics['unpaid']));
-        dashboard_stat(__('Needs payment review','convivia'),number_format_i18n($metrics['review']));
-        echo '</div>'; dashboard_capacity($settings,$metrics);
-        if (advance_policy($settings)) printf('<p>Provisional seats are not confirmed until full payment is recorded. <a href="%s">Review outstanding payments</a>.</p>',esc_url(add_query_arg('payment_view','outstanding',roster_url($id))));
-        if ($metrics['unknown_qty']) echo '<p>'.esc_html__('Capacity is unavailable until invalid quantities are corrected.','convivia').'</p>';
-    } else printf('<p>%s</p>',esc_html(metrics_message($metrics['state'])));
-    echo '</section><section class="cv-panel"><h2>'.esc_html__('Payment overview','convivia').'</h2>';
-    if ($metrics['state']==='ready') {
-        echo '<div class="cv-overview">';
-        dashboard_stat(__('Confirmed online USD','convivia'),money_label($metrics['online_cents']));
-        dashboard_stat(__('Recorded cash USD','convivia'),money_label($metrics['cash_cents']));
-        dashboard_stat(__('Recorded checks USD','convivia'),money_label($metrics['check_cents']));
-        dashboard_stat(__('Confirmed subtotal','convivia'),money_label($metrics['online_cents']+$metrics['cash_cents']+$metrics['check_cents']));
-        echo '</div><p class="description">'.esc_html__('Active registrations only; excludes refunded, ambiguous, conflicting, non-USD and unmatched records. Not a bank reconciliation.','convivia').'</p>';
-        if ($metrics['financial_unknown']) printf('<p class="cv-warning">%s</p>',esc_html(sprintf(__('%d payment records excluded or requiring review.','convivia'),$metrics['financial_unknown'])));
-    } else printf('<p>%s</p>',esc_html(metrics_message($metrics['state'])));
-    echo '</section><section class="cv-panel"><h2>'.esc_html__('Scheduled communications','convivia').'</h2>';
-    if ($mail===null) echo '<p>'.esc_html__('Queue status unavailable.','convivia').'</p>';
-    elseif (!$mail['pending']) echo '<p>'.esc_html__('No pending emails.','convivia').'</p>';
-    else {
-        dashboard_stat(__('Pending recipients','convivia'),number_format_i18n($mail['pending']));
-        printf('<p>%s</p>',esc_html(sprintf(__('Next due: %s','convivia'),get_date_from_gmt($mail['next'],get_option('date_format').' '.get_option('time_format')))));
+    $id=(int)$event->ID;$settings=event_settings($id);$metrics=dashboard_metrics($id,$settings);$mail=dashboard_mail($id);
+    $view=dashboard_view($_GET['event_view']??'overview');
+    $facts=workspace_snapshot($id,$settings,$metrics,$mail);$now=wp_date('Y-m-d\TH:i');
+    echo '<div class="wrap cv-dashboard cv-event-workspace"><p class="cv-back"><a href="'.esc_url(dashboard_url()).'">Back to dashboard</a></p><div class="cv-header"><div>';
+    printf('<h1>%s</h1><p>%s%s</p>',esc_html(get_the_title($event)),esc_html(dashboard_event_date($settings['start'])),$settings['location']?' / '.esc_html($settings['location']):'');
+    echo '</div>';dashboard_lifecycle_badge($settings);echo '</div>';
+    if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>Event status updated.</p></div>';
+    dashboard_event_links($id,$view);
+    if ($view==='setup') {
+        dashboard_event_setup($id,$settings,$facts);
+    } elseif ($view==='closeout') {
+        workspace_closeout_panel($id,$settings,$facts,$now);
+        dashboard_payment_details($metrics,true);
+    } else {
+        dashboard_event_overview($id,$settings,$facts,$now);
     }
-    printf('<a href="%s">%s</a></section>',esc_url(mail_url($id)),esc_html__('Manage communications','convivia'));
+    echo '</div>';
+}
+function dashboard_event_overview(int $id,array $settings,array $facts,string $now): void {
+    $m=$facts['metrics'];$mail=$facts['mail'];$ready=$m['state']==='ready';$advance=advance_policy($settings);$free=money_cents($settings['fee'])===0;
+    $value=static fn(string $key)=>$ready?number_format_i18n($m[$key]):'Unavailable';
+    echo '<div class="cv-event-kpis" aria-label="Event totals">';
+    dashboard_stat('Registered guests',$value('guests'),$ready?$value('registrations').' registrations'.($m['unknown_qty']?' / some quantities unknown':''):'');
+    if ($advance) dashboard_stat('Confirmed seats',$value('confirmed_guests'),$ready?$value('pending_guests').' provisional seats':'');
+    else dashboard_stat('Recorded arrivals',$facts['attendance']!==null?number_format_i18n($facts['attendance']['arrived']):'Unavailable',$facts['attendance'] && $facts['attendance']['review']?'Attendance needs review':'');
+    dashboard_stat('Confirmed payments',$ready?money_label($m['online_cents']+$m['cash_cents']+$m['check_cents']):'Unavailable','Active registration records');
+    if ($free) dashboard_stat('Payment exceptions',$value('review'),'Free event');
+    else dashboard_stat('Payments not confirmed',$ready?number_format_i18n($m['unpaid']+$m['review']):'Unavailable',$ready?$value('unpaid').' unpaid / '.$value('review').' need review':'');
+    echo '</div>';
+    if (!$ready) printf('<p class="cv-warning">%s</p>',esc_html(metrics_message($m['state'])));
+    elseif ($m['financial_unknown']) printf('<p class="cv-warning">%s <a href="%s">Review registrations</a></p>',esc_html(sprintf('%d payment records excluded or requiring review.',$m['financial_unknown'])),esc_url(roster_url($id)));
+    workspace_panel($id,$settings,$facts,$now);
+    echo '<div class="cv-overview-grid"><section class="cv-panel cv-information-card"><div class="cv-card-heading"><h2>Registration</h2>';
+    printf('<span class="cv-step-badge %s">%s</span></div>',$facts['form']==='active'?'cv-step-done':'',esc_html(['active'=>'Form open','inactive'=>'Form closed','unconnected'=>'Not connected','invalid'=>'Needs review','unavailable'=>'Unavailable'][$facts['form']]??'Unavailable'));
+    if ($ready) {
+        dashboard_capacity($settings,$m);
+        if ($m['unknown_qty']) echo '<p>Capacity is unavailable until invalid quantities are corrected.</p>';
+        if ($advance && $m['pending_guests']) echo '<p>Provisional seats are not confirmed until full payment is recorded.</p>';
+    }
+    echo '<div class="cv-card-links">';
+    printf('<a class="button" href="%s">Manage registrations</a>',esc_url(roster_url($id)));
+    if ($advance && $ready && $m['unpaid']) printf('<a class="button" href="%s">Review unpaid</a>',esc_url(add_query_arg('payment_view','outstanding',roster_url($id))));
+    if ($settings['registration_url']) printf('<a href="%s" target="_blank" rel="noopener noreferrer">Public registration page</a>',esc_url($settings['registration_url']));
+    else echo '<span>No public registration URL saved.</span>';
+    echo '</div></section><section class="cv-panel cv-information-card"><div class="cv-card-heading"><h2>Communications</h2></div>';
+    if ($mail===null) echo '<p>Queue status unavailable.</p>';
+    elseif (!$mail['pending']) echo '<p>No scheduled emails pending.</p>';
+    else {
+        printf('<p><strong>%s pending recipients</strong></p>',esc_html(number_format_i18n($mail['pending'])));
+        if ($mail['next']) printf('<p>Next due: %s</p>',esc_html(get_date_from_gmt($mail['next'],get_option('date_format').' '.get_option('time_format'))));
+    }
+    printf('<div class="cv-card-links"><a class="button" href="%s">Manage communications</a></div></section></div>',esc_url(mail_url($id)));
+    dashboard_payment_details($m,false);
+}
+function dashboard_payment_details(array $metrics,bool $open): void {
+    echo '<details class="cv-panel cv-payment-details"'.($open?' open':'').'><summary>Payment breakdown</summary>';
+    if ($metrics['state']==='ready') {
+        echo '<div class="cv-payment-breakdown">';
+        foreach (['Online'=>'online_cents','Cash'=>'cash_cents','Check'=>'check_cents'] as $label=>$key) dashboard_stat($label,money_label($metrics[$key]));
+        echo '</div><p class="description">Active registrations only; excludes refunded, ambiguous, conflicting, non-USD and unmatched records. Not a bank reconciliation.</p>';
+        if ($metrics['financial_unknown']) printf('<p class="cv-warning">%s</p>',esc_html(sprintf('%d payment records excluded or requiring review.',$metrics['financial_unknown'])));
+    } else printf('<p>%s</p>',esc_html(metrics_message($metrics['state'])));
+    echo '</details>';
+}
+function dashboard_event_setup(int $id,array $settings,array $facts): void {
+    echo '<div class="cv-setup-layout">';
+    if (empty($settings['generated_form'])) workspace_manual_panel($id,$settings,$facts);
+    else wizard_event_panel($id,$settings);
+    echo '<div class="cv-setup-sidebar">';
     echo '<section class="cv-panel"><h2>'.esc_html__('Event details','convivia').'</h2><dl class="cv-details">';
     foreach (['Starts'=>dashboard_event_date($settings['start']),'Ends'=>$settings['end']?dashboard_event_date($settings['end']):__('Not set','convivia'),
         'Location'=>$settings['location']?:__('Not set','convivia'),'Capacity'=>$settings['capacity']?:__('Not set','convivia'),
@@ -303,8 +342,8 @@ function dashboard_event($event): void {
         printf('<dt>%s</dt><dd>%s</dd>',esc_html__($label,'convivia'),esc_html($value));
     echo '</dl>';
     if ($settings['registration_url']) printf('<p><a href="%s" target="_blank" rel="noopener noreferrer">%s</a></p>',esc_url($settings['registration_url']),esc_html__('Open public registration page','convivia'));
-    echo '</section></div>';
-    workspace_closeout_panel($id,$settings,$facts,wp_date('Y-m-d\TH:i'));
+    printf('<p><a class="button" href="%s">Edit event details</a></p></section>',esc_url(get_edit_post_link($id,'raw')));
+    workspace_character_mode_panel($id,$facts);
     echo '<section id="cv-event-status" class="cv-panel cv-management cv-workspace-extra"><h2>'.esc_html__('Event management','convivia').'</h2>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_lifecycle"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_lifecycle_'.$id);
@@ -313,8 +352,9 @@ function dashboard_event($event): void {
     echo '</select> <button class="button">'.esc_html__('Save status','convivia').'</button><p class="description">'.esc_html__('Changing this status manually does not open or close a form or stop queued email. Use the registration panel to change a generated form\'s availability.','convivia').'</p></form>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_duplicate"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_duplicate_'.$id);
-    echo '<button class="button">'.esc_html__('Duplicate as new event','convivia').'</button><p class="description">'.esc_html__('Copies location, capacity and fee into a new planning draft. Dates, registration form, URL, payments, attendees and communications are not copied.','convivia').'</p></form></section></div>';
-}
+    echo '<button class="button">'.esc_html__('Duplicate as new event','convivia').'</button><p class="description">'.esc_html__('Copies location, capacity and fee into a new planning draft. Dates, registration form, URL, payments, attendees and communications are not copied.','convivia').'</p></form></section>';
+    echo '</div></div>';
+} 
 
 function dashboard(): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'),'', ['response'=>403]);
@@ -351,7 +391,7 @@ add_action('admin_post_convivia_lifecycle',function(){
     // Separate metadata prevents a stale event editor overwriting lifecycle changes.
     $changed=update_post_meta($id,'_convivia_lifecycle',$status);
     if (!$changed && get_post_meta($id,'_convivia_lifecycle',true)!==$status) admin_action_error(__('Status could not be saved.','convivia'),$id);
-    wp_safe_redirect(add_query_arg('saved','1',dashboard_url($id))); exit;
+    wp_safe_redirect(add_query_arg('saved','1',dashboard_view_url($id,'setup'))); exit;
 });
 
 add_action('admin_post_convivia_duplicate',function(){
@@ -366,3 +406,4 @@ add_action('admin_post_convivia_duplicate',function(){
     if (!update_post_meta($copy,EVENT_META,wp_slash($settings))) admin_action_error(__('Draft was created, but settings could not be copied. Check the Events list before retrying.','convivia'),$id);
     wp_safe_redirect(get_edit_post_link($copy,'raw')); exit;
 });
+
