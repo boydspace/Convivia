@@ -175,4 +175,9 @@ check(count(Convivia\ticket_qr_matrix($qrCode))===37,'server QR matrix generated
 check(Convivia\ticket_resend_marker(1,['name'=>'Victor','email'=>'v@example.com','quantity'=>1,'party_quantity'=>2])!==Convivia\ticket_resend_marker(2,['name'=>'Victor','email'=>'v@example.com','quantity'=>1,'party_quantity'=>2]),'resend identity scoped by slot');
 check(!Convivia\mail_still_eligible(['audience'=>'admission_ticket','entry_id'=>1],[$settings,$ledger],$entry),'retired automatic ticket emails skipped');
 if(getenv('CONVIVIA_TEST_PDF')){file_put_contents(getenv('CONVIVIA_TEST_PDF'),$pdf);file_put_contents(getenv('CONVIVIA_TEST_PDF').'.json',json_encode(Convivia\ticket_qr_matrix($qrCode)));}
+check(Convivia\mail_tab(['mail_tab'=>'tickets','mail_notice'=>'queued'])==='tickets','resend status remains in ticket delivery');
+check(Convivia\mail_tab(['mail_tab'=>'automatic','ticket_manager'=>'1'])==='tickets','legacy ticket links remain usable');
+check(str_contains(Convivia\ticket_manager_url(9),'event_view=communications&mail_tab=tickets'),'resend in event communications');
+check(str_contains(Convivia\ticket_design_url(9),'event_view=setup&settings_section=tickets'),'design in event settings');
+check(str_contains($workflow,'settings_section=tickets') && str_contains($workflow,'mail_tab=tickets'),'workflow links to separated ticket tools');
 echo "Communication logic tests passed.\n";

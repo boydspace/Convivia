@@ -30,7 +30,7 @@ function dashboard_url(int $id=0): string {
     return add_query_arg(['page'=>'convivia','event_id'=>$id],admin_url('admin.php'));
 }
 function dashboard_view($view): string {
-    return is_string($view) && in_array($view,['overview','setup','closeout'],true)?$view:'overview';
+    return is_string($view) && in_array($view,['overview','registrations','attendees','characters','communications','day','setup','closeout'],true)?$view:'overview';
 }
 function dashboard_view_url(int $id,string $view='overview',string $section=''): string {
     $view=dashboard_view($view);
@@ -186,9 +186,26 @@ function dashboard_capacity(array $settings,array $metrics): void {
 
 function dashboard_event_links(int $id,string $view='overview'): void {
     echo '<nav class="cv-event-nav" aria-label="Event tools">';
-    foreach (['Overview'=>[dashboard_view_url($id),'overview'],'Registrations'=>[roster_url($id),''],'Attendees'=>[party_url($id),''],'Characters'=>[character_url($id),''],'Communications'=>[mail_url($id),''],'Event day'=>[door_url($id),''],'Setup'=>[dashboard_view_url($id,'setup'),'setup'],'Closeout'=>[dashboard_view_url($id,'closeout'),'closeout']] as $label=>[$url,$key])
+    foreach (['Overview'=>'overview','Registrations'=>'registrations','Attendees'=>'attendees','Characters'=>'characters','Communications'=>'communications','Event day'=>'day','Settings'=>'setup','Closeout'=>'closeout'] as $label=>$key)
+        {
+        $url=dashboard_view_url($id,$key);
         printf('<a href="%s"%s>%s</a>',esc_url($url),$key===$view?' class="active" aria-current="page"':'',esc_html($label));
+        }
     echo '</nav>';
+}
+/** All administrator event tools share the same header and event navigation. */
+function dashboard_event_header(int $id,string $view): void {
+    $settings=event_settings($id);
+    echo '<div class="cv-event-shell-header"><p class="cv-back"><a href="'.esc_url(dashboard_url()).'">Back to dashboard</a></p><div class="cv-header"><div>';
+    printf('<h1>%s</h1><p>%s%s</p>',esc_html(get_the_title($id)),esc_html(dashboard_event_date($settings['start'])),$settings['location']?' / '.esc_html($settings['location']):'');
+    echo '</div>';dashboard_lifecycle_badge($settings);echo '</div>';
+    dashboard_event_links($id,$view);echo '</div>';
+}
+function dashboard_settings_section($value): string {
+    return is_string($value)&&in_array($value,['general','details','tickets'],true)?$value:'general';
+}
+function dashboard_settings_url(int $id,string $section='general'): string {
+    return add_query_arg(['page'=>'convivia','event_id'=>$id,'event_view'=>'setup','settings_section'=>dashboard_settings_section($section)],admin_url('admin.php'));
 }
 
 function dashboard_lifecycle_badge(array $settings): void {
@@ -214,7 +231,7 @@ function dashboard_event_card($event,array $settings): void {
     } else printf('<p class="cv-data-note">%s</p>',esc_html(metrics_message($metrics['state'])));
     if ($mail && $mail['pending']) printf('<p class="cv-queue-note"><span class="dashicons dashicons-clock"></span> %s</p>',esc_html(sprintf(_n('%d email queued','%d emails queued',$mail['pending'],'convivia'),$mail['pending'])));
     printf('<div class="cv-card-footer"><a class="button button-primary" href="%s">%s</a><a href="%s">%s</a></div>',
-        esc_url(dashboard_url($id)),esc_html__('Manage event','convivia'),esc_url(get_edit_post_link($id)),esc_html__('Edit settings','convivia'));
+        esc_url(dashboard_url($id)),esc_html__('Manage event','convivia'),esc_url(dashboard_settings_url($id)),esc_html__('Edit settings','convivia'));
     echo '</article>';
 }
 
@@ -265,16 +282,33 @@ function dashboard_home(): void {
 }
 
 function dashboard_event($event): void {
-    $id=(int)$event->ID;$settings=event_settings($id);$metrics=dashboard_metrics($id,$settings);$mail=dashboard_mail($id);
+    $id=(int)$event->ID;
     $view=dashboard_view($_GET['event_view']??'overview');
+    // Reuse the existing screens and their permission checks; all are event-scoped.
+    if($view==='registrations'){registration_screen();return;}
+    if($view==='attendees'){attendees_screen($id);return;}
+    if($view==='characters'){character_screen($id);return;}
+    if($view==='communications'){mail_screen();return;}
+    if($view==='day'){door_screen();return;}
+    $settings=event_settings($id);$metrics=dashboard_metrics($id,$settings);$mail=dashboard_mail($id);
     $facts=workspace_snapshot($id,$settings,$metrics,$mail);$now=wp_date('Y-m-d\TH:i');
-    echo '<div class="wrap cv-dashboard cv-event-workspace"><p class="cv-back"><a href="'.esc_url(dashboard_url()).'">Back to dashboard</a></p><div class="cv-header"><div>';
-    printf('<h1>%s</h1><p>%s%s</p>',esc_html(get_the_title($event)),esc_html(dashboard_event_date($settings['start'])),$settings['location']?' / '.esc_html($settings['location']):'');
-    echo '</div>';dashboard_lifecycle_badge($settings);echo '</div>';
+    echo '<div class="wrap cv-dashboard cv-event-workspace">';
+    dashboard_event_header($id,$view);
     if (isset($_GET['saved'])) echo '<div class="notice notice-success inline"><p>Event status updated.</p></div>';
-    dashboard_event_links($id,$view);
     if ($view==='setup') {
-        dashboard_event_setup($id,$settings,$facts);
+        $section=dashboard_settings_section($_GET['settings_section']??'general');
+        echo '<nav class="nav-tab-wrapper cv-settings-tabs" aria-label="Event settings">';
+        foreach(['general'=>'Registration & event settings','details'=>'Edit event details','tickets'=>'Ticket design'] as $key=>$label)
+            printf('<a class="nav-tab%s" %s href="%s">%s</a>',$section===$key?' nav-tab-active':'',$section===$key?'aria-current="page"':'',esc_url(dashboard_settings_url($id,$key)),esc_html($label));
+        echo '</nav>';
+        if($section==='tickets'){
+            $notice=$_GET['ticket_notice']??'';
+            if($notice==='saved')echo '<div class="notice notice-success inline"><p>Ticket design saved.</p></div>';
+            elseif($notice==='error')admin_error_dialog('Ticket design could not be saved. Review text, colors and images.');
+            ticket_design_panel($id);
+        } elseif($section==='details'){
+            dashboard_event_details_editor($event);
+        } else dashboard_event_setup($id,$settings,$facts);
     } elseif ($view==='closeout') {
         workspace_closeout_panel($id,$settings,$facts,$now);
         dashboard_payment_details($metrics,true);
@@ -343,7 +377,8 @@ function dashboard_event_setup(int $id,array $settings,array $facts): void {
         printf('<dt>%s</dt><dd>%s</dd>',esc_html__($label,'convivia'),esc_html($value));
     echo '</dl>';
     if ($settings['registration_url']) printf('<p><a href="%s" target="_blank" rel="noopener noreferrer">%s</a></p>',esc_url($settings['registration_url']),esc_html__('Open public registration page','convivia'));
-    printf('<p><a class="button" href="%s">Edit event details</a></p></section>',esc_url(get_edit_post_link($id,'raw')));
+    printf('<p><a class="button" href="%s">Edit event details</a></p></section>',esc_url(dashboard_settings_url($id,'details')));
+    printf('<section class="cv-panel"><h2>Admission tickets</h2><p>Customize the printable PDF attached to the welcome email.</p><a class="button" href="%s">Design tickets</a></section>',esc_url(dashboard_settings_url($id,'tickets')));
     workspace_character_mode_panel($id,$facts);
     echo '<section id="cv-event-status" class="cv-panel cv-management cv-workspace-extra"><h2>'.esc_html__('Event management','convivia').'</h2>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_lifecycle"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
@@ -405,6 +440,6 @@ add_action('admin_post_convivia_duplicate',function(){
     if (is_wp_error($copy) || !$copy) admin_action_error(__('Unable to duplicate the event.','convivia'),$id);
     $settings=duplicate_settings(event_settings($id)); unset($settings['lifecycle']);
     if (!update_post_meta($copy,EVENT_META,wp_slash($settings))) admin_action_error(__('Draft was created, but settings could not be copied. Check the Events list before retrying.','convivia'),$id);
-    wp_safe_redirect(get_edit_post_link($copy,'raw')); exit;
+    wp_safe_redirect(dashboard_settings_url($copy,'details')); exit;
 });
 

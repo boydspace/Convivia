@@ -165,7 +165,7 @@ function cash_allowed(array $entry, array $settings, ?array $cash): bool {
 }
 
 function roster_url(int $event_id = 0): string {
-    return add_query_arg(['page'=>'convivia-registrations','event_id'=>$event_id], admin_url('admin.php'));
+    return add_query_arg($event_id?['page'=>'convivia','event_id'=>$event_id,'event_view'=>'registrations']:['page'=>'convivia-registrations','event_id'=>0], admin_url('admin.php'));
 }
 
 function roster_events(): array {
@@ -247,16 +247,20 @@ function registration_screen(): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'));
     $event_id = isset($_GET['event_id']) && is_scalar($_GET['event_id']) ? absint($_GET['event_id']) : 0;
     if (isset($_GET['attendees']) && $_GET['attendees']==='1') { attendees_screen($event_id); return; }
-    echo '<div class="wrap"><h1>' . esc_html__('Registrations','convivia') . '</h1>';
-    echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="convivia-registrations"><label for="convivia-event-select" class="screen-reader-text">' . esc_html__('Event','convivia') . '</label><select name="event_id" id="convivia-event-select"><option value="0">' . esc_html__('Choose an event','convivia') . '</option>';
-    foreach (roster_events() as $event) printf('<option value="%d"%s>%s</option>', $event->ID, selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
-    echo '</select> <button class="button">' . esc_html__('View registrations','convivia') . '</button></form>';
     $event = $event_id ? roster_event($event_id) : null;
+    echo '<div class="wrap cv-dashboard cv-event-workspace">';
+    if ($event) dashboard_event_header($event_id,'registrations');
+    else {
+    echo '<h1>' . esc_html__('Registrations','convivia') . '</h1>';
+    echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="convivia-registrations"><label for="convivia-event-select" class="screen-reader-text">' . esc_html__('Event','convivia') . '</label><select name="event_id" id="convivia-event-select"><option value="0">' . esc_html__('Choose an event','convivia') . '</option>';
+    foreach (roster_events() as $choice) printf('<option value="%d"%s>%s</option>', $choice->ID, selected($event_id,$choice->ID,false),esc_html(get_the_title($choice)));
+    echo '</select> <button class="button">' . esc_html__('View registrations','convivia') . '</button></form>';
+    }
     if (!$event) { echo '</div>'; return; }
     printf('<p><a class="button button-primary" href="%s">%s</a></p>',esc_url(party_url($event_id)),esc_html__('Individual attendees','convivia'));
     $settings = event_settings($event_id);
     $form_id = (int) $settings['form_id'];
-    echo '<h2>' . esc_html(get_the_title($event)) . '</h2><p><a href="' . esc_url(get_edit_post_link($event_id)) . '">' . esc_html__('Edit event settings','convivia') . '</a></p>';
+    echo '<h2>Registrations</h2><p><a href="' . esc_url(dashboard_settings_url($event_id,'details')) . '">' . esc_html__('Edit event settings','convivia') . '</a></p>';
     $notices = ['recorded'=>'Offline payment recorded.','reversed'=>'Offline payment record reversed. No refund was issued.','released'=>'Unpaid reservation cancelled and moved to Gravity Forms Trash. No refund or permanent deletion was performed.',
         'error'=>'The record could not be changed. Refresh the roster and verify the payment details.'];
     $notice = is_string($_GET['cash_notice'] ?? null) ? $_GET['cash_notice'] : '';

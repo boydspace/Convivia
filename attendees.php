@@ -173,7 +173,7 @@ function party_context(int $event_id,?string &$error=null): ?array {
     return [$settings,$form];
 }
 function party_url(int $event_id,int $entry_id=0): string {
-    return add_query_arg(['attendees'=>'1','entry_id'=>$entry_id],roster_url($event_id));
+    return add_query_arg(['page'=>'convivia','event_id'=>$event_id,'event_view'=>'attendees','entry_id'=>$entry_id],admin_url('admin.php'));
 }
 function party_notice(string $state): string {
     return ['quantity'=>'Guest quantity is unavailable or exceeds 100.','mismatch'=>'The attendee list cannot be read or contains more names than the registered guest quantity. Correct the Gravity Forms entry first.',
@@ -185,7 +185,9 @@ function party_notice(string $state): string {
 }
 function attendees_screen(int $event_id): void {
     if (!current_user_can('manage_options')) wp_die(esc_html__('Access denied.','convivia'));
-    echo '<div class="wrap"><h1>'.esc_html__('Attendees','convivia').'</h1><p><a href="'.esc_url(roster_url($event_id)).'">'.esc_html__('Back to registrations','convivia').'</a> / <a href="'.esc_url(dashboard_url($event_id)).'">'.esc_html__('Event overview','convivia').'</a></p>';
+    echo '<div class="wrap cv-dashboard cv-event-workspace">';
+    if(roster_event($event_id))dashboard_event_header($event_id,'attendees');
+    echo '<h2>Attendees</h2>';
     $context=party_context($event_id,$error);
     if (!$context) {echo '<div class="notice notice-warning inline"><p>'.esc_html($error??'Attendee records unavailable.').'</p></div></div>';return;}
     [$settings]=$context; $form_id=(int)$settings['form_id'];
@@ -204,7 +206,7 @@ function attendees_screen(int $event_id): void {
     }
     $entries=mail_entries($form_id);
     if ($entries===null) {echo '<p>'.esc_html__('Roster unavailable or exceeds 1,000 registrations.','convivia').'</p></div>';return;}
-    echo '<h2>'.esc_html(get_the_title($event_id)).'</h2><p>'.esc_html__('Each registration has a single payment. Individual attendee slots are managed here; no payment is changed.','convivia').'</p>';
+    echo '<p>'.esc_html__('Each registration has a single payment. Individual attendee slots are managed here; no payment is changed.','convivia').'</p>';
     if ($settings['attendee_list_field']!=='' || !empty($settings['attendee_slots'])) {
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_party_import"><input type="hidden" name="event_id" value="'.esc_attr($event_id).'">';
         wp_nonce_field('convivia_party_import_'.$event_id);

@@ -56,7 +56,7 @@ function ticket_people_current(int $event,array $entry,array $settings): ?array 
 }
 /** Old standalone automatic link emails are retired. */
 function ticket_settings_panel(int $event): void {
-    echo '<section class="cv-mail-card"><h2>Admission tickets</h2><p>Each paid attendee receives a PDF ticket with their automatic welcome email. Design the ticket, preview a sample, or send and resend selected tickets any time before the event ends.</p><a class="button button-primary" href="'.esc_url(ticket_manager_url($event)).'">Design and manage tickets</a></section>';
+    echo '<section class="cv-mail-card"><h2>Admission tickets</h2><p>Each paid attendee receives a PDF ticket with their automatic welcome email. Design the ticket, preview a sample, or send and resend selected tickets any time before the event ends.</p><a class="button button-primary" href="'.esc_url(ticket_design_url($event)).'">Design tickets</a> <a class="button" href="'.esc_url(ticket_manager_url($event)).'">Send or resend tickets</a></section>';
 }
 function ticket_document(?array $person=null,string $title='',array $settings=[],string $code=''): void {
     header('Content-Type: text/html; charset=UTF-8');

@@ -181,6 +181,7 @@ function walkin_entry(array $input,array $settings,array $mapping,string $curren
 }
 function door_url(int $event_id=0): string {
     if (door_front_active()) return door_front_url(door_front_event_id());
+    if ($event_id && door_admin_access()) return dashboard_view_url($event_id,'day');
     return add_query_arg(['page'=>'convivia-event-day','event_id'=>$event_id],admin_url('admin.php'));
 }
 function door_post(string $key): string {
@@ -205,7 +206,7 @@ add_action('admin_menu',function(){
 },30);
 
 add_action('admin_enqueue_scripts',function($hook){
-    if (isset($_GET['page']) && $_GET['page']==='convivia-event-day' && door_access()) {
+    if ((($_GET['page']??'')==='convivia-event-day' || (($_GET['page']??'')==='convivia' && ($_GET['event_view']??'')==='day')) && door_access()) {
         wp_enqueue_script('convivia-event-day',plugins_url('event-day.js',__FILE__),[],VERSION,true);
         if (door_admin_access()) wp_enqueue_script('convivia-door-qr',plugins_url('door-qr.js',__FILE__),[],VERSION,true);
         wp_enqueue_script('convivia-ticket-reader',plugins_url('ticket-qr-reader.js',__FILE__),[],VERSION,true);
@@ -217,15 +218,18 @@ add_action('admin_enqueue_scripts',function($hook){
 function door_screen(): void {
     if (!door_access()) wp_die(esc_html__('Access denied.','convivia'));
     $event_id=isset($_GET['event_id']) && is_scalar($_GET['event_id'])?absint($_GET['event_id']):0;
-    echo '<div class="wrap convivia-door"><h1>'.esc_html__('Event day','convivia').'</h1>';
+    echo '<div class="wrap cv-dashboard cv-event-workspace convivia-door">';
+    $inside=$event_id && door_event($event_id) && door_admin_access();
+    if ($inside) dashboard_event_header($event_id,'day');
+    else { echo '<h1>'.esc_html__('Event day','convivia').'</h1>';
     echo '<form method="get" action="'.esc_url(admin_url('admin.php')).'" class="convivia-door-picker"><input type="hidden" name="page" value="convivia-event-day"><label for="convivia-door-event" class="screen-reader-text">'.esc_html__('Event','convivia').'</label><select id="convivia-door-event" name="event_id"><option value="0">'.esc_html__('Choose an event','convivia').'</option>';
     foreach (roster_events() as $event) if (door_event($event->ID)) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">'.esc_html__('Open event','convivia').'</button></form>';
-    if (!$event_id || !door_event($event_id)){echo '</div>';return;}
+    if (!$event_id || !door_event($event_id)){echo '</div>';return;} }
     $notice=is_string($_GET['door_notice']??null)?$_GET['door_notice']:'';
     if (door_notice_text($notice)!=='' && in_array($notice,['error','walkin-error','ticket-invalid','ticket-used','ticket-review'],true)) admin_error_dialog(door_notice_text($notice));
     else if(door_notice_text($notice)!=='') printf('<div class="notice notice-success"><p>%s</p></div>',esc_html(door_notice_text($notice)));
-    echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
+    if (!$inside) echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
     if (door_admin_access()) door_front_admin_panel($event_id);
     if (($_GET['print']??'')!=='1') ticket_scan_panel($event_id);
     door_workspace($event_id);echo '</div>';
@@ -267,7 +271,7 @@ function door_workspace(int $event_id): void {
     if (door_admin_access()) {
         $url=wp_nonce_url(add_query_arg(['action'=>'convivia_door_export','event_id'=>$event_id],admin_url('admin-post.php')),'convivia_door_export_'.$event_id);
         printf('<p><a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a> <a class="button" href="%s">%s</a></p>',esc_url($url),esc_html__('Export attendance CSV','convivia'),esc_url(roster_url($event_id)),esc_html__('Registration management','convivia'),esc_url(add_query_arg('print','1',door_url($event_id))),esc_html__('Printable attendee and character roster','convivia'));
-        printf('<p><a class="button" href="%s">Design and manage tickets</a></p>',esc_url(ticket_manager_url($event_id)));
+        printf('<p><a class="button" href="%s">Send or resend tickets</a></p>',esc_url(ticket_manager_url($event_id)));
     }
     echo '<div class="convivia-door-tools"><label for="convivia-arrival-search">'.esc_html__('Find an attendee','convivia').'</label><input id="convivia-arrival-search" type="search" autocomplete="off" placeholder="'.esc_attr__('Name or entry number','convivia').'"><label for="convivia-arrival-filter" class="screen-reader-text">'.esc_html__('Filter arrivals','convivia').'</label><select id="convivia-arrival-filter"><option value="all">'.esc_html__('All registrations','convivia').'</option><option value="waiting">'.esc_html__('Not checked in','convivia').'</option><option value="checked">'.esc_html__('Checked in','convivia').'</option><option value="review">'.esc_html__('Review payment or attendance','convivia').'</option></select><a class="button cv-door-refresh" href="'.esc_url(door_url($event_id)).'">'.esc_html__('Refresh','convivia').'</a></div>';
     echo '<p id="convivia-arrival-count" aria-live="polite"></p><div class="convivia-arrival-list">';

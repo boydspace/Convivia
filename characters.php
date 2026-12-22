@@ -150,7 +150,7 @@ function character_mail_data(array $role,?array $people,string $event): ?array {
     return ['recipient'=>$person['email'],'subject'=>$subject,'body'=>$body];
 }
 function character_url(int $event,string $id=''): string {
-    return add_query_arg(['page'=>'convivia-characters','event_id'=>$event,'role'=>$id],admin_url('admin.php'));
+    return add_query_arg(['page'=>'convivia','event_id'=>$event,'event_view'=>'characters','role'=>$id],admin_url('admin.php'));
 }
 function character_post_fields(int $event,int $revision,string $id,string $action): void {
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
@@ -180,7 +180,8 @@ function character_menu(): void {
 function character_screen(int $event): void {
     if (!current_user_can('manage_options') || !roster_event($event)) wp_die('Access denied.','',['response'=>403]);
     $state=character_state($event);
-    echo '<div class="wrap cv-dashboard"><p><a href="'.esc_url(dashboard_url($event)).'">Back to event</a></p><div class="cv-header"><div><h1>Characters</h1><p>'.esc_html(get_the_title($event)).'</p></div><a class="button button-primary" href="'.esc_url(character_url($event,'new')).'">Add character</a></div>';
+    echo '<div class="wrap cv-dashboard cv-event-workspace">';dashboard_event_header($event,'characters');
+    echo '<div class="cv-header"><h2>Characters</h2><a class="button button-primary" href="'.esc_url(character_url($event,'new')).'">Add character</a></div>';
     if (!$state) {echo '<div class="notice notice-error"><p>Character storage unavailable.</p></div></div>';return;}
     $roles=$state['roles'];$people=character_roster($event);
     $notice=is_string($_GET['character_notice']??null)?$_GET['character_notice']:'';

@@ -128,3 +128,9 @@
 .cv-setup-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}.cv-setup-layout .cv-workspace-extra{margin-top:0}.cv-setup-sidebar{display:grid;gap:14px}.cv-setup-sidebar .cv-panel{margin-top:0}.cv-event-workspace #cv-closeout{margin:0 0 16px}
 @media(max-width:1100px){.cv-event-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cv-setup-layout{grid-template-columns:1fr}}
 @media(max-width:760px){.cv-overview-grid{grid-template-columns:1fr}.cv-checklist-disclosure summary progress{float:none;display:block;width:100%;margin-top:8px}.cv-event-kpis .cv-stat{padding:14px}.cv-event-kpis .cv-stat strong{font-size:23px}.cv-compact-workspace .cv-next-action{gap:10px;padding:14px}.cv-event-workspace .cv-event-nav a{padding:9px 11px}.cv-payment-breakdown{grid-template-columns:1fr}}
+
+.cv-settings-tabs { margin: 0 0 16px; }
+@media print { .cv-event-shell-header { display: none !important; } }
+
+.cv-event-workspace.cv-mail { max-width: 1440px; }
+.cv-event-workspace .cv-mail-content { max-width: 1050px; }

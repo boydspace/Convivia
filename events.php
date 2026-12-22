@@ -181,7 +181,7 @@ function event_details_box($post): void {
 function event_registration_box($post): void {
     $settings = event_settings($post->ID);
     if (!empty($settings['generated_form'])) {
-        printf('<p>Generated registration form #%d. Pricing and individual attendee mappings were set by the setup wizard.</p><p><a class="button" href="%s">Manage registration form</a></p>',(int)$settings['form_id'],esc_url(dashboard_url((int)$post->ID)));
+        printf('<p>Generated registration form #%d. Pricing and individual attendee mappings were set by the setup wizard.</p><p><a class="button" href="%s">Manage registration form</a></p>',(int)$settings['form_id'],esc_url(dashboard_view_url((int)$post->ID,'setup','cv-registration-form')));
         return;
     }
     $forms = available_forms();
@@ -218,6 +218,37 @@ function event_registration_box($post): void {
     echo '</select><p class="description">'.esc_html__('Use a multi-column Gravity Forms List field with First name, Last name, Email, Dietary restrictions, and Couple code as column labels (only the first two are required). Map Number of guests too. Each list row represents one attendee, including the purchaser if attending. Convivia checks that the row count matches the registration quantity.','convivia').'</p>';
     echo '<p class="description">'.esc_html__('These connections populate the private registration roster. Convivia does not change the form, send email, or process a payment.','convivia').'</p>';
 }
+
+/** The event workspace uses the same field validation as the native post editor. */
+function dashboard_event_details_editor($event): void {
+    $id=(int)$event->ID;$notice=$_GET['details_notice']??'';
+    if($notice==='saved')echo '<div class="notice notice-success inline"><p>Event details saved.</p></div>';
+    elseif($notice==='error')admin_error_dialog('Event details could not be saved. Review the dates, title, price, capacity, URL and form mapping.');
+    echo '<section class="cv-panel cv-workspace-extra"><h2>Event details</h2><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_event_details"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
+    wp_nonce_field('convivia_event_details_'.$id);
+    printf('<p><label><strong>Event name</strong><br><input class="large-text" required name="event_title" value="%s"></label></p>',esc_attr(get_the_title($event)));
+    event_details_box($event);
+    echo '<h2>Registration form connection</h2>';event_registration_box($event);
+    echo '<p><button class="button button-primary">Save event details</button></p></form></section>';
+}
+add_action('admin_post_convivia_event_details',function(){
+    if(!current_user_can('manage_options'))wp_die('Access denied.','',['response'=>403]);
+    $id=absint(door_post('event_id'));check_admin_referer('convivia_event_details_'.$id);
+    $event=roster_event($id);if(!$event)wp_die('Event unavailable.','',['response'=>404]);
+    $url=dashboard_settings_url($id,'details');
+    $name=sanitize_text_field(door_post('event_title'));
+    $input=$_POST['convivia_event']??null;
+    if(!$name||!is_array($input)){wp_safe_redirect(add_query_arg('details_notice','error',$url));exit;}
+    [$settings,$errors]=sanitize_event_settings(wp_unslash($input),event_settings($id),available_forms());
+    if($errors){wp_safe_redirect(add_query_arg('details_notice','error',$url));exit;}
+    unset($settings['lifecycle']);
+    // Avoid invoking the native metabox save callback a second time.
+    unset($_POST['convivia_event_nonce']);
+    $ok=true;
+    if($name!==$event->post_title){$result=wp_update_post(wp_slash(['ID'=>$id,'post_title'=>$name]),true);$ok=is_int($result)&&$result>0;}
+    if($ok&&get_post_meta($id,EVENT_META,true)!==$settings)$ok=(bool)update_post_meta($id,EVENT_META,wp_slash($settings));
+    wp_safe_redirect(add_query_arg('details_notice',$ok?'saved':'error',$url));exit;
+});
 
 add_action('save_post_' . EVENT_TYPE, function ($post_id) {
     if (wp_is_post_autosave($post_id) || wp_is_post_revision($post_id) || !current_user_can('manage_options')

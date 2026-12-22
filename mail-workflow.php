@@ -69,7 +69,7 @@ function workflow_mail_url(int $event,string $kind): string {
 }
 
 function workflow_mail_screen(int $event): void {
-    if (($_GET['ticket_manager']??'')==='1') {ticket_manager_screen($event);return;}
+
     $settings=event_settings($event);
     $types=workflow_mail_types();$edit=is_string($_GET['mail_edit']??null)?$_GET['mail_edit']:'';
     if (isset($types[$edit]) && workflow_mail_available($edit,$settings)) { workflow_mail_editor($event,$edit,$settings); return; }
@@ -103,7 +103,7 @@ function workflow_mail_editor(int $event,string $kind,array $settings): void {
     printf('<p><label><strong>Subject</strong><br><input name="subject" class="large-text" required maxlength="200" value="%s"></label></p>',esc_attr($config['subject']));
     printf('<p><label><strong>%s</strong><br><textarea name="body" class="large-text" rows="9" maxlength="10000" required>%s</textarea></label></p>',$kind==='attendee_welcome'?'Message':'Personal message',esc_textarea($config['body']));
     echo '<p class="description">Personalize with {name}, {event}, {date}, {location}, {registration_url}.</p>';
-    if ($kind==='attendee_welcome') echo '<p>The individual admission ticket PDF is attached automatically. <a href="'.esc_url(ticket_manager_url($event)).'">Design tickets</a>.</p>';
+    if ($kind==='attendee_welcome') echo '<p>The individual admission ticket PDF is attached automatically. <a href="'.esc_url(ticket_design_url($event)).'">Design tickets</a>.</p>';
     if ($kind!=='attendee_welcome') echo '<p>Convivia adds the registration number, amount, and required payment information automatically after your message.</p>';
     echo '<p><button class="button button-primary" name="operation" value="save">Save email</button></p></form></div>';
     [$subject,$body]=workflow_mail_sample($kind,$settings,get_the_title($event),$config);

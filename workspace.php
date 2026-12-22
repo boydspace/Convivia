@@ -150,7 +150,7 @@ function workspace_next(array $plan,array $settings,array $facts,string $now): ?
     return null;
 }
 function workspace_stage_url(int $id,string $key,array $settings,array $facts,string $action): string {
-    if ($key==='details' || ($key==='open' && $action==='Set registration URL')) return get_edit_post_link($id,'raw');
+    if ($key==='details' || ($key==='open' && $action==='Set registration URL')) return dashboard_settings_url($id,'details');
     if ($key==='open' && $action==='Manage registration' && $facts['form']==='active' && $settings['registration_url'] && in_array($facts['configuration'],['ready','reviewed'],true) && !in_array(lifecycle_status($settings),['registration_open','registration_closed','completed','archived'],true)) return dashboard_view_url($id,'setup','cv-event-status');
     if ($key==='form' || $key==='open') return dashboard_view_url($id,'setup','cv-registration-form');
     if (in_array($key,['characters','assign','email'],true)) return character_url($id);
@@ -193,8 +193,8 @@ function workspace_character_mode_panel(int $id,array $facts): void {
 }
 function workspace_manual_panel(int $id,array $settings,array $facts): void {
     echo '<section id="cv-registration-form" class="cv-panel cv-workspace-extra"><h2>Registration form</h2>';
-    if (!$settings['form_id']) {printf('<p>Connect an existing Gravity Forms registration form or use the guided event creator for a new event. <a href="%s">Event settings</a></p></section>',esc_url(get_edit_post_link($id,'raw')));return;}
-    printf('<p>Form #%d / %s</p><p><a class="button" href="%s">Open form editor</a> <a class="button" href="%s">Event settings</a></p>',(int)$settings['form_id'],esc_html($facts['form']),esc_url(admin_url('admin.php?page=gf_edit_forms&id='.(int)$settings['form_id'])),esc_url(get_edit_post_link($id,'raw')));
+    if (!$settings['form_id']) {printf('<p>Connect an existing Gravity Forms registration form or use the guided event creator for a new event. <a href="%s">Event settings</a></p></section>',esc_url(dashboard_settings_url($id,'details')));return;}
+    printf('<p>Form #%d / %s</p><p><a class="button" href="%s">Open form editor</a> <a class="button" href="%s">Event settings</a></p>',(int)$settings['form_id'],esc_html($facts['form']),esc_url(admin_url('admin.php?page=gf_edit_forms&id='.(int)$settings['form_id'])),esc_url(dashboard_settings_url($id,'details')));
     if ($facts['manual_hash']!=='') {
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_workspace_review_form"><input type="hidden" name="event_id" value="'.esc_attr($id).'"><input type="hidden" name="review_hash" value="'.esc_attr($facts['manual_hash']).'">';
         wp_nonce_field('convivia_workspace_review_form_'.$id);

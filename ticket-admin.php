@@ -2,10 +2,11 @@
 namespace Convivia;
 defined('ABSPATH') || exit;
 
-function ticket_manager_url(int $event): string {return add_query_arg('ticket_manager','1',mail_url($event,'automatic'));}
+function ticket_manager_url(int $event): string {return mail_url($event,'tickets');}
+function ticket_design_url(int $event): string {return add_query_arg(['page'=>'convivia','event_id'=>$event,'event_view'=>'setup','settings_section'=>'tickets'],admin_url('admin.php'));}
 function ticket_design_panel(int $event): void {
     $d=ticket_design($event);
-    echo '<p><a href="'.esc_url(mail_url($event,'automatic')).'">Back to email workflow</a></p><section class="cv-mail-card"><h2>Ticket designer</h2><p>Customize the PDF attached to the welcome email. Save, then open a sample PDF to check the design. Artwork is optional; the attendee name and QR code are always included.</p>';
+    echo '<section class="cv-mail-card"><h2>Ticket designer</h2><p>Customize the PDF attached to the welcome email. Save, then open a sample PDF to check the design. Artwork is optional; the attendee name and QR code are always included.</p>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_ticket_design"><input type="hidden" name="event_id" value="'.esc_attr($event).'">';wp_nonce_field('convivia_ticket_design_'.$event);
     foreach(['eyebrow'=>'Small heading','heading'=>'Event title','details'=>'Event details','footer'=>'Instructions / custom text'] as $key=>$label)printf('<p><label><strong>%s</strong><br><textarea name="%s" rows="%d" maxlength="300" class="large-text">%s</textarea></label></p>',esc_html($label),esc_attr($key),in_array($key,['details','footer'],true)?3:1,esc_textarea($d[$key]));
     echo '<p>Available placeholders: {event}, {name}, {date}, {location}, {quantity}.</p>';
@@ -21,14 +22,19 @@ function ticket_design_panel(int $event): void {
     printf('<p><a class="button" href="%s" target="_blank" rel="noopener">Preview saved PDF (sample only)</a></p></section>',esc_url($preview));
 }
 add_action('admin_enqueue_scripts',function(){
-    if(current_user_can('manage_options')&&($_GET['page']??'')==='convivia-communications'&&($_GET['ticket_manager']??'')==='1'){
-        wp_enqueue_media();wp_enqueue_script('convivia-ticket-admin',plugins_url('ticket-admin.js',__FILE__),['jquery'],VERSION,true);
+    if (!current_user_can('manage_options')) return;
+    $page=$_GET['page']??'';
+    $view=$_GET['event_view']??'';
+    $design=$page==='convivia'&&$view==='setup'&&($_GET['settings_section']??'')==='tickets';
+    $delivery=($page==='convivia-communications'||($page==='convivia'&&$view==='communications'))&&mail_tab($_GET)==='tickets';
+    if($design||$delivery){
+        if($design)wp_enqueue_media();wp_enqueue_script('convivia-ticket-admin',plugins_url('ticket-admin.js',__FILE__),['jquery'],VERSION,true);
     }
 });
 add_action('admin_post_convivia_ticket_design',function(){
     if(!current_user_can('manage_options'))wp_die('Access denied.','',['response'=>403]);
     $event=absint(mail_post_text('event_id'));check_admin_referer('convivia_ticket_design_'.$event);
-    if(!roster_event($event))mail_redirect($event,'error');
+    if(!roster_event($event))wp_die('Event unavailable.');
     $d=ticket_design_defaults();$ok=true;
     foreach(['eyebrow','heading','details','footer'] as $key){$d[$key]=sanitize_textarea_field(mail_post_text($key));if(strlen($d[$key])>300)$ok=false;}
     if($d['heading']==='')$ok=false;
@@ -36,7 +42,7 @@ add_action('admin_post_convivia_ticket_design',function(){
     foreach(['font'=>['serif','sans'],'layout'=>['left','right'],'panel'=>['solid','clear']] as $key=>$allowed){$d[$key]=mail_post_text($key);if(!in_array($d[$key],$allowed,true))$ok=false;}
     foreach(['logo','art'] as $key){$d[$key]=absint(mail_post_text($key));if($d[$key]&&!ticket_pdf_image($d[$key]))$ok=false;}
     if($ok&&$d!==ticket_design($event))$ok=(bool)update_post_meta($event,'_convivia_ticket_design',wp_slash($d));
-    wp_safe_redirect(add_query_arg('mail_notice',$ok?'saved':'error',ticket_manager_url($event)));exit;
+    wp_safe_redirect(add_query_arg('ticket_notice',$ok?'saved':'error',ticket_design_url($event)));exit;
 });
 function ticket_pdf_response(string $bytes): void {
     door_portal_headers();header('Content-Type: application/pdf');header('Content-Disposition: inline; filename="admission-ticket.pdf"');header('Content-Length: '.strlen($bytes));echo $bytes;exit;
@@ -57,7 +63,7 @@ function ticket_resend_person(array $row,array $settings,?array $record,array $e
     return $person&&$person['email']!==''&&strcasecmp($person['email'],$row['recipient'])===0&&ticket_resend_marker($slot,$person)===$row['email_field']?['slot'=>$slot,'person'=>$person]:null;
 }
 function ticket_manager_screen(int $event): void {
-    ticket_design_panel($event);
+    echo '<p><a href="'.esc_url(ticket_design_url($event)).'">Edit ticket design in Settings</a> &middot; <a href="'.esc_url(mail_url($event,'history')).'">View email activity</a></p>';
     echo '<section class="cv-mail-card"><h2>Send or resend tickets</h2><p>Choose individual guests, a registration party, or all eligible guests. Each receives their own PDF attachment. Unpaid, expired and incomplete registrations are excluded.</p>';
     $context=mail_context($event);if(!$context||!ensure_party_table()){echo '<p>Registration data unavailable.</p></section>';return;}
     [$settings,$cash]=$context;$form=(int)$settings['form_id'];$entries=mail_entries($form);$saved=party_saved_rows($event,$form);

@@ -169,14 +169,15 @@ function mail_entries(int $form_id): ?array {
 }
 
 function mail_url(int $event_id=0,string $tab=''): string {
-    $args=['page'=>'convivia-communications','event_id'=>$event_id];
+    $args=$event_id?['page'=>'convivia','event_id'=>$event_id,'event_view'=>'communications']:['page'=>'convivia-communications','event_id'=>0];
     if ($tab!=='') $args['mail_tab']=$tab;
     return add_query_arg($args,admin_url('admin.php'));
 }
 
 function mail_tab(array $query): string {
     $tab=$query['mail_tab']??'';
-    if (in_array($tab,['automatic','compose','history'],true)) return $tab;
+    if (($query['ticket_manager']??'')==='1' && in_array($tab,['','automatic'],true)) return 'tickets';
+    if (in_array($tab,['automatic','compose','history','tickets'],true)) return $tab;
     if (isset($query['preview']) || isset($query['template']) || !empty($query['entry_id'])) return 'compose';
     if (isset($query['mail_page']) || in_array($query['mail_notice']??'', ['queued','cancelled'],true)) return 'history';
     return 'automatic';
@@ -221,24 +222,27 @@ function mail_screen(): void {
     $events=roster_events();
     if (!$event_id && count($events)===1) $event_id=(int)$events[0]->ID;
     $tab=mail_tab($_GET);
-    echo '<div class="wrap cv-mail"><h1>'.esc_html__('Communications','convivia').'</h1>';
+    echo '<div class="wrap cv-dashboard cv-event-workspace cv-mail">';
+    if ($event_id && roster_event($event_id)) dashboard_event_header($event_id,'communications');
+    else { echo '<h1>'.esc_html__('Communications','convivia').'</h1>';
     echo '<form method="get" action="'.esc_url(admin_url('admin.php')).'"><input type="hidden" name="page" value="convivia-communications"><label for="convivia-mail-event" class="screen-reader-text">'.esc_html__('Event','convivia').'</label><select id="convivia-mail-event" name="event_id"><option value="0">'.esc_html__('Choose an event','convivia').'</option>';
     foreach ($events as $event) printf('<option value="%d"%s>%s</option>',$event->ID,selected($event_id,$event->ID,false),esc_html(get_the_title($event)));
     echo '</select> <button class="button">'.esc_html__('Choose','convivia').'</button></form>';
-    if (!$event_id || !roster_event($event_id)) { echo '</div>'; return; }
+    echo '</div>'; return; }
     $notices=['invalid'=>'Unable to prepare this email. Verify the event, mapped email field, audience, subject, body, and schedule. Bulk previews are limited to 1,000 entries and 500 recipients.',
         'queued'=>'Message queued. It will be processed by WordPress scheduled tasks.','cancelled'=>'Pending messages were cancelled. Messages already processing cannot be recalled.',
         'error'=>'The request could not be completed. No automatic retry has been requested.','expired'=>'Preview expired. Prepare a new preview.','saved'=>'Email settings saved.','test_sent'=>'Test email accepted by the mail system. Check your inbox.','test_failed'=>'The test email could not be sent. Check your mail configuration.','test_wait'=>'Wait 30 seconds between tests and verify your account email address.'];
     $notice=is_string($_GET['mail_notice']??null)?$_GET['mail_notice']:'';
     if (isset($notices[$notice]) && in_array($notice,['invalid','error','expired'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
     else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled','saved','test_sent'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
-    echo '<h2>'.esc_html(get_the_title($event_id)).'</h2><nav class="nav-tab-wrapper" aria-label="Email sections">';
-    foreach (['automatic'=>'Email workflow','compose'=>'Send a message','history'=>'Email activity'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
+    echo '<nav class="nav-tab-wrapper" aria-label="Email sections">';
+    foreach (['automatic'=>'Email workflow','compose'=>'Send a message','history'=>'Email activity','tickets'=>'Tickets'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
     echo '</nav><div class="cv-mail-content">';
     if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div></div>'; return; }
     $token=is_string($_GET['preview']??null)?$_GET['preview']:'';
     $preview=mail_token($token)?get_transient(mail_preview_key($token)):false;
     if ($tab==='history') render_mail_history($event_id);
+    elseif ($tab==='tickets') ticket_manager_screen($event_id);
     elseif (mail_context($event_id)===null) echo '<p>'.esc_html__('Configure a dedicated Gravity Forms form and a valid email field before composing messages.','convivia').'</p>';
     elseif ($tab==='compose') {
         if (is_array($preview) && $preview['event_id']===$event_id) render_mail_preview($token,$preview);
@@ -298,7 +302,7 @@ function render_mail_preview(string $token,array $preview): void {
 
 function mail_redirect(int $event_id,string $notice): void {
     $action=mail_post_text('action');
-    $tab=in_array($notice,['queued','cancelled'],true)||$action==='convivia_mail_cancel'?'history':(in_array($action,['convivia_mail_preview','convivia_mail_queue'],true)?'compose':'automatic');
+    $tab=$action==='convivia_ticket_resend'?'tickets':(in_array($notice,['queued','cancelled'],true)||$action==='convivia_mail_cancel'?'history':(in_array($action,['convivia_mail_preview','convivia_mail_queue'],true)?'compose':'automatic'));
     wp_safe_redirect(add_query_arg('mail_notice',$notice,mail_url($event_id,$tab))); exit;
 }
 

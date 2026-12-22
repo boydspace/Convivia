@@ -69,4 +69,12 @@ check(str_contains(Convivia\workspace_stage_url(8,'close',$s,$f,'Review final to
 check(Convivia\dashboard_view(null)==='overview' && Convivia\dashboard_view(['setup'])==='overview' && Convivia\dashboard_view('unknown')==='overview','unrecognized view falls back to overview');
 check(Convivia\dashboard_view('setup')==='setup' && Convivia\dashboard_view('closeout')==='closeout','valid workspace views');
 check(Convivia\dashboard_section_view('cv-payment-policy')==='setup' && Convivia\dashboard_section_view('cv-closeout')==='closeout','error dialogs return to relevant workspace view');
+foreach(['registrations','attendees','characters','communications','day','setup','closeout'] as $view) {
+    check(Convivia\dashboard_view($view)===$view,'valid event tool '.$view);
+    check(str_contains(Convivia\dashboard_view_url(8,$view),'event_id=8&event_view='.$view),'event-scoped route '.$view);
+}
+check(Convivia\dashboard_settings_section('tickets')==='tickets' && Convivia\dashboard_settings_section([])==='general','safe settings section routing');
+check(str_contains(Convivia\dashboard_settings_url(8,'tickets'),'event_view=setup&settings_section=tickets'),'ticket design belongs in event settings');
+check(Convivia\roster_url(8)===Convivia\dashboard_view_url(8,'registrations'),'registration navigation returns to same event');
+check(str_starts_with(Convivia\character_url(8),Convivia\dashboard_view_url(8,'characters')),'character navigation returns to same event');
 echo "Guided event workspace tests passed.\n";
