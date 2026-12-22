@@ -187,7 +187,7 @@ function mail_state_label(string $state): string {
 }
 
 function mail_audience_label(string $audience): string {
-    return ['receipt_confirmed'=>'Payment confirmed - registration contact','receipt_awaiting'=>'Cash/check instructions - registration contact','receipt_review'=>'Payment review - registration contact','attendee_welcome'=>'Welcome - individual attendee','advance_unpaid'=>'Automatic payment reminder - registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
+    return ['receipt_confirmed'=>'Payment confirmed - registration contact','receipt_awaiting'=>'Cash/check instructions - registration contact','receipt_review'=>'Payment review - registration contact','attendee_welcome'=>'Welcome - individual attendee','admission_ticket'=>'Admission ticket','advance_unpaid'=>'Automatic payment reminder - registration contact'][$audience]??(mail_audiences()[$audience]??'Other email');
 }
 
 function mail_local_date(string $value): string {
@@ -380,6 +380,7 @@ function mail_still_eligible(array $row,?array $context,$entry): bool {
     if (!$context || !is_array($entry)) return false;
     [$settings,$cash]=$context;
     $id=(int)$row['entry_id'];
+    if ($row['audience']==='admission_ticket') return ticket_email_row_valid($row,$settings,$cash[$id]??null,$entry);
     if ($row['audience']==='attendee_welcome') return welcome_still_eligible($row,$settings,$cash[$id]??null,$entry);
     $eligible=in_array($row['audience'],['receipt_confirmed','receipt_awaiting','receipt_review'],true)
         ? receipt_kind($entry,$settings,$cash[$id]??null,(int)$row['event_id'])===$row['audience'] && ($row['token']??'')===receipt_token((int)$row['event_id'],(int)$row['form_id'],$id,$row['audience'])

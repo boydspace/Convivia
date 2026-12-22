@@ -79,3 +79,17 @@
   .convivia-door-stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
   .convivia-door-stats>div{padding:11px}.convivia-door-stats strong{font-size:25px}
 }
+.cv-ticket-scanner{background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:18px;margin:16px 0}
+.cv-ticket-scanner h3{margin:0 0 12px;font-size:19px}
+.cv-ticket-scan-tools,#cv-ticket-scan-form{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.cv-ticket-scanner [hidden]{display:none!important}
+#cv-ticket-video{display:block;width:100%;max-width:520px;max-height:360px;object-fit:contain;background:#111;border-radius:10px;margin-top:12px}
+#cv-ticket-code{flex:1;min-width:140px;min-height:44px;max-width:520px}
+#cv-ticket-camera-status{font-weight:600;color:#176c32}#cv-ticket-camera-status.is-error{color:#892021}
+.cv-ticket-admin-links{grid-column:1/-1;border-top:1px solid #ddd;padding-top:10px}
+.cv-ticket-admin-links summary,.cv-ticket-card summary{cursor:pointer}
+.cv-ticket-page{padding:24px 12px}.cv-ticket-card{max-width:520px;margin:auto;background:#fff;border:1px solid #dce1e5;border-radius:16px;text-align:center;padding:24px;box-sizing:border-box}
+.cv-ticket-card h1{font-size:26px;line-height:1.2}.cv-ticket-card h2{font-size:22px;margin-bottom:4px}.cv-ticket-label{font-size:12px;font-weight:700;letter-spacing:.12em;color:#50575e}
+#cv-ticket-qr canvas{display:block;width:min(100%,300px);height:auto;image-rendering:pixelated;margin:16px auto}
+.cv-ticket-card details{margin-top:20px}.cv-ticket-card input{width:100%;margin-top:8px;font-size:12px}
+@media print{.cv-ticket-page{background:#fff;padding:0}.cv-ticket-card{border:none}.cv-ticket-card button,.cv-ticket-card details,.cv-ticket-scanner{display:none!important}}

@@ -186,10 +186,10 @@ function door_url(int $event_id=0): string {
 function door_post(string $key): string {
     return is_string($_POST[$key]??null)?wp_unslash($_POST[$key]):'';
 }
-function door_redirect(int $event_id,string $notice,int $entry_id=0): void {
+function door_redirect(int $event_id,string $notice,int $entry_id=0,string $detail=''): void {
     if (($_SERVER['HTTP_X_CONVIVIA_AJAX']??'')==='1' && door_access() && door_event($event_id)) {
         ob_start();door_workspace($event_id);$html=ob_get_clean();
-        wp_send_json(['ok'=>!in_array($notice,['error','walkin-error','walkin-roster-review'],true),'message'=>door_notice_text($notice),'html'=>$html,'entry_id'=>$entry_id]);
+        wp_send_json(['ok'=>!in_array($notice,['error','walkin-error','walkin-roster-review','ticket-invalid','ticket-used','ticket-review'],true),'message'=>door_notice_text($notice).($detail!==''?' ' . $detail:''),'html'=>$html,'entry_id'=>$entry_id]);
     }
     $url=add_query_arg('door_notice',$notice,door_url($event_id));
     if ($entry_id) $url.='#convivia-arrival-'.$entry_id;
@@ -197,7 +197,7 @@ function door_redirect(int $event_id,string $notice,int $entry_id=0): void {
 }
 function door_notice_text(string $notice): string {
     return ['checked'=>'Party checked in.','undone'=>'Check-in reversed.','cash'=>'Offline payment recorded.','walkin'=>'Walk-in registered. Review payment and check in the party.',
-        'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.','walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.','individual-checked'=>'Attendee checked in.','individual-undone'=>'Attendee check-in reversed.','walkin-roster-review'=>'Walk-in registered, but the individual roster needs review.'][$notice]??'';
+        'error'=>'Action not completed. Refresh and verify the registration or ledger before trying again.','walkin-error'=>'The walk-in was not confirmed. Check the roster before trying again.','individual-checked'=>'Attendee checked in.','individual-undone'=>'Attendee check-in reversed.','walkin-roster-review'=>'Walk-in registered, but the individual roster needs review.','ticket-invalid'=>'Ticket invalid, expired, unpaid or for a different event.','ticket-used'=>'Ticket already checked in. No additional arrival recorded.','ticket-review'=>'Ticket needs attendance review. Refresh and verify the roster.'][$notice]??'';
 }
 add_action('admin_menu',function(){
     if (current_user_can('manage_options')) add_submenu_page('convivia',__('Event day','convivia'),__('Event day','convivia'),'manage_options','convivia-event-day',__NAMESPACE__.'\\door_screen');
@@ -208,6 +208,8 @@ add_action('admin_enqueue_scripts',function($hook){
     if (isset($_GET['page']) && $_GET['page']==='convivia-event-day' && door_access()) {
         wp_enqueue_script('convivia-event-day',plugins_url('event-day.js',__FILE__),[],VERSION,true);
         if (door_admin_access()) wp_enqueue_script('convivia-door-qr',plugins_url('door-qr.js',__FILE__),[],VERSION,true);
+        wp_enqueue_script('convivia-ticket-reader',plugins_url('ticket-qr-reader.js',__FILE__),[],VERSION,true);
+        wp_enqueue_script('convivia-ticket-scan',plugins_url('ticket-scan.js',__FILE__),['convivia-event-day','convivia-ticket-reader'],VERSION,true);
         wp_enqueue_style('convivia-event-day',plugins_url('event-day.css',__FILE__),[],VERSION);
     }
 });
@@ -221,10 +223,11 @@ function door_screen(): void {
     echo '</select> <button class="button">'.esc_html__('Open event','convivia').'</button></form>';
     if (!$event_id || !door_event($event_id)){echo '</div>';return;}
     $notice=is_string($_GET['door_notice']??null)?$_GET['door_notice']:'';
-    if (door_notice_text($notice)!=='' && in_array($notice,['error','walkin-error'],true)) admin_error_dialog(door_notice_text($notice));
+    if (door_notice_text($notice)!=='' && in_array($notice,['error','walkin-error','ticket-invalid','ticket-used','ticket-review'],true)) admin_error_dialog(door_notice_text($notice));
     else if(door_notice_text($notice)!=='') printf('<div class="notice notice-success"><p>%s</p></div>',esc_html(door_notice_text($notice)));
     echo '<h2>'.esc_html(get_the_title($event_id)).'</h2>';
     if (door_admin_access()) door_front_admin_panel($event_id);
+    if (($_GET['print']??'')!=='1') ticket_scan_panel($event_id);
     door_workspace($event_id);echo '</div>';
 }
 
@@ -249,6 +252,7 @@ function door_workspace(int $event_id): void {
     if (isset($_GET['print']) && $_GET['print']==='1' && door_admin_access()) {
         individual_print($event_id,$entries,$settings,$rows,$cash,$directory);echo '</div>';return;
     }
+    $ticket_saved=door_admin_access() && is_ssl()?party_saved_rows($event_id,$form_id):null;
     $totals=door_summary($entries,$settings,$rows,$cash,$event_id);
     $roster_review=0;
     foreach ($rows as $entry_id=>$row) if ((int)$row['event_id']===$event_id && individual_roster_state($row,$directory[$entry_id]??[])!=='ready') $roster_review++;
@@ -292,7 +296,7 @@ function door_workspace(int $event_id): void {
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record cash %s','convivia'),money_label($amount)),false);
             door_action($event_id,$id,0,'cash',$amount,sprintf(__('Record check %s','convivia'),money_label($amount)),false,'check');
         }
-        echo '</div>'; individual_panel($event_id,$entry,$settings,$check,$people,$confirmed); echo '</article>';
+        echo '</div>'; individual_panel($event_id,$entry,$settings,$check,$people,$confirmed); if ($ticket_saved!==null && ticket_eligible($entry,$settings,$record,$event_id,time())) ticket_admin_links($event_id,$form_id,$id,ticket_people($entry,$settings,$ticket_saved[$id]??null)); echo '</article>';
     }
     if (!$entries) echo '<p>'.esc_html__('No registrations yet.','convivia').'</p>';
     echo '</div>';

@@ -72,6 +72,11 @@
         if (!el) return;
         el.setAttribute('aria-busy', String(value));
         el.querySelectorAll('.cv-door-action button').forEach(button => {button.disabled = value;});
+        const scanner = document.getElementById('cv-ticket-scan-form');
+        if (scanner) {
+            scanner.setAttribute('aria-busy', String(value));
+            scanner.querySelectorAll('button').forEach(button => {button.disabled = value;});
+        }
     };
     const replace = (html, entry) => {
         const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -101,20 +106,25 @@
     document.addEventListener('change', e => {if (e.target.id === 'convivia-arrival-filter') apply();});
     document.addEventListener('submit', async e => {
         const form = e.target;
-        if (!form.matches('.cv-door-action') || !workspace()?.contains(form)) return;
+        const ticket = form.id === 'cv-ticket-scan-form';
+        if (!form.matches('.cv-door-action') || (!ticket && !workspace()?.contains(form))) return;
         e.preventDefault();
         if (busy) return;
         const body = new FormData(form);
         const before = Number(body.get('entry_id')) || 0;
-        setBusy(true);notify('Updating attendance...', true);
+        const report = (message, ok) => {
+            notify(message, ok);
+            if (ticket) form.dispatchEvent(new CustomEvent('cv-ticket-result', {detail:{message,ok}}));
+        };
+        setBusy(true);report('Updating attendance...', true);
         try {
             const response = await fetch(form.action, {method:'POST',body,credentials:'same-origin',headers:{'X-Convivia-Ajax':'1','Accept':'application/json'},cache:'no-store'});
             const result = await response.json();
             if (result.html) replace(result.html, result.entry_id || before);
-            notify(result.message || 'Action not confirmed. Refresh to verify.', response.ok && result.ok === true);
+            report(result.message || 'Action not confirmed. Refresh to verify.', response.ok && result.ok === true);
         } catch (error) {
-            notify('The result is uncertain. Refresh the roster before trying again. No action was retried.', false);
-        } finally {setBusy(false);}
+            report('The result is uncertain. Refresh the roster before trying again. No action was retried.', false);
+        } finally {setBusy(false);if(ticket) form.querySelector('input[name="ticket_code"]').value='';}
     });
     document.addEventListener('click', async e => {
         const link = e.target.closest?.('.cv-door-refresh');

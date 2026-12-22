@@ -92,7 +92,7 @@ function door_portal_cookie(int $event,string $session,int $expires): bool {
 }
 function door_portal_display_key(int $event): string { return 'cv_door_code_'.get_current_user_id().'_'.$event; }
 function door_portal_action_allowed(string $action,string $operation,int $event,int $scope): bool {
-    return $event>0 && $event===$scope && in_array($action,['convivia_door_action','convivia_individual_arrival'],true) && in_array($operation,['check','undo'],true);
+    return $event>0 && $event===$scope && ((in_array($action,['convivia_door_action','convivia_individual_arrival'],true) && in_array($operation,['check','undo'],true)) || ($action==='convivia_ticket_scan' && $operation==='check'));
 }
 
 function door_front_admin_panel(int $event): void {
@@ -157,9 +157,9 @@ function door_portal_document(int $event,bool $authorized,string $message=''): v
     if ($authorized) printf('<form method="post" action="%s"><input type="hidden" name="action" value="logout"><input type="hidden" name="cv_door_csrf" value="%s"><button class="button">Sign out</button></form>',esc_url(door_front_url($event)),esc_attr(door_front_csrf('logout')));
     echo '</header>';
     if ($message!=='') printf('<p class="cv-door-message" role="status">%s</p>',esc_html($message));
-    if ($authorized) door_workspace($event);
+    if ($authorized) {ticket_scan_panel($event);door_workspace($event);}
     else printf('<section class="cv-door-login"><h2 id="cv-pair-heading">Pair this device</h2><p id="cv-pair-instructions">Enter the six-digit PIN shown by the event organizer. No WordPress login is required.</p><form method="post" action="%s" id="cv-pair-form"><input type="hidden" name="action" value="login"><input type="hidden" name="qr_token" id="cv-qr-token"><div id="cv-pin-field"><label for="cv-code">Pairing PIN</label><input required id="cv-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div><label for="cv-device-label">Device name (optional)</label><input id="cv-device-label" name="device_label" maxlength="50" placeholder="Registration table iPad"><button class="button button-primary">Pair and open check-in</button></form></section>',esc_url(door_front_url($event)));
-    echo '</main><script defer src="'.esc_url(add_query_arg('ver',VERSION,plugins_url('event-day.js',__FILE__))).'"></script></body></html>';
+    echo '</main><script defer src="'.esc_url(add_query_arg('ver',VERSION,plugins_url('event-day.js',__FILE__))).'"></script>'; if ($authorized) foreach (['ticket-qr-reader.js','ticket-scan.js'] as $asset) echo '<script defer src="'.esc_url(add_query_arg('ver',VERSION,plugins_url($asset,__FILE__))).'"></script>'; echo '</body></html>';
 }
 
 add_action('template_redirect',function(){

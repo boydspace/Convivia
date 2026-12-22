@@ -15,6 +15,9 @@ require __DIR__.'/../attendees.php';
 require __DIR__.'/../characters.php';
 require __DIR__.'/../event-day.php';
 require __DIR__.'/../individual-day.php';
+require __DIR__.'/../door-portal.php';
+require __DIR__.'/../tickets.php';
+function wp_timezone(){return new DateTimeZone('America/New_York');}
 use function Convivia\individual_change;
 use function Convivia\individual_payload;
 use function Convivia\individual_roster_state;
@@ -68,3 +71,24 @@ check(!Convivia\individual_party_allowed($groupSettings,[])&&!Convivia\individua
 check(Convivia\individual_party_allowed($settings,[]),'legacy unmapped event retains party mode');
 check(Convivia\individual_directory_people([array_replace($group,['8'=>'Changed'])],$groupSettings,$saved)===$persisted,'saved manual roster remains authoritative');
 echo "Individual attendance tests passed.\n";
+
+$ts=['form_id'=>5,'fee'=>'10.00','end'=>'2027-02-05T22:00','mapping'=>['quantity'=>'3','email'=>'4','first_name'=>'1','last_name'=>'2'],'attendee_slots'=>[['first'=>'5','last'=>'6','email'=>'7'],['first'=>'8','last'=>'9','email'=>'10']]];
+$te=['id'=>10,'form_id'=>5,'status'=>'active','currency'=>'USD','payment_status'=>'paid','payment_amount'=>'20.00','3'=>'2','4'=>'contact@example.com','5'=>'Alex','6'=>'One','7'=>'alex@example.com','8'=>'Sam','9'=>'Two','10'=>'sam@example.com'];
+$when=strtotime('2027-02-05 00:00:00 UTC');
+check(Convivia\ticket_eligible($te,$ts,null,8,$when),'paid ticket eligible');
+check(!Convivia\ticket_eligible(array_replace($te,['payment_amount'=>'10.00']),$ts,null,8,$when),'partial payment denied');
+check(!Convivia\ticket_eligible(array_replace($te,['payment_status'=>'refunded']),$ts,null,8,$when),'refunded denied');
+check(!Convivia\ticket_eligible($te,$ts,null,8,strtotime('2027-02-07 UTC')),'expired denied');
+$tp=Convivia\ticket_people($te,$ts,null);
+check(count($tp)===2 && $tp[1]['name']==='Alex One' && $tp[2]['email']==='sam@example.com','individual ticket slots');
+$code=Convivia\ticket_code(8,5,10,1,$tp[1],'secret');
+check(Convivia\ticket_parse($code)===[8,5,10,1],'ticket payload valid');
+check(Convivia\ticket_matches($code,8,5,10,1,$tp[1],'secret'),'ticket signature valid');
+check(!Convivia\ticket_matches($code,9,5,10,1,$tp[1],'secret'),'wrong event denied');
+check(!Convivia\ticket_matches($code,8,5,10,2,$tp[2],'secret'),'wrong person denied');
+check(!Convivia\ticket_matches($code,8,5,10,1,array_replace($tp[1],['email'=>'new@example.com']),'secret'),'changed email invalidates ticket');
+check(Convivia\ticket_people(array_replace($te,['9'=>'']),$ts,null)===[],'incomplete names do not issue party ticket');
+check(Convivia\door_portal_action_allowed('convivia_ticket_scan','check',8,8),'volunteer scan allowed');
+check(!Convivia\door_portal_action_allowed('convivia_ticket_scan','undo',8,8),'scan cannot undo');
+check(!Convivia\door_portal_action_allowed('convivia_ticket_scan','check',9,8),'scan cross event blocked');
+echo "Ticket eligibility and signing tests passed.\n";

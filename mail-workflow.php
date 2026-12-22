@@ -82,6 +82,7 @@ function workflow_mail_screen(int $event): void {
     printf('<div class="cv-mail-workflow-row"><div><h3>Character assignment</h3><p>When you review and approve a character email.</p><p class="description">To: Individual assigned attendee</p></div><span class="cv-mail-status is-off">Manual</span><a class="button" href="%s">Manage characters</a></div>',esc_url(character_url($event)));
     foreach (['reminder'=>['Event reminder','Remind guests before the event.'],'thanks'=>['Thank you','Thank guests after the event.']] as $preset=>$row) printf('<div class="cv-mail-workflow-row"><div><h3>%s</h3><p>%s</p><p class="description">To: Selected registration contacts</p></div><span class="cv-mail-status is-off">Manual / schedule</span><a class="button" href="%s">Compose</a></div>',esc_html($row[0]),esc_html($row[1]),esc_url(add_query_arg('template',$preset,mail_url($event,'compose'))));
     echo '</div></div>';
+    ticket_settings_panel($event);
 }
 
 function workflow_mail_editor(int $event,string $kind,array $settings): void {

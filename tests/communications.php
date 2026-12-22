@@ -36,6 +36,7 @@ require __DIR__.'/../attendees.php';
 require __DIR__.'/../welcome.php';
 require __DIR__.'/../mail-workflow.php';
 require __DIR__.'/../characters.php';
+require __DIR__.'/../tickets.php';
 use function Convivia\mail_collect;
 use function Convivia\mail_render;
 use function Convivia\mail_due;
