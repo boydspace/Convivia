@@ -52,7 +52,7 @@ function ticket_qr_matrix(string $code): array {
     return $m;
 }
 function ticket_design_defaults(): array {
-    return ['heading'=>'{event}','eyebrow'=>'ADMISSION TICKET','details'=>"{date}\n{location}",'footer'=>'Show this ticket at check-in.','background'=>'#28143e','foreground'=>'#ffffff','accent'=>'#e6c775','font'=>'serif','layout'=>'right','panel'=>'solid','logo'=>0,'art'=>0];
+    return ['heading'=>'{event}','eyebrow'=>'ADMISSION TICKET','details'=>"{date}\n{location}",'footer'=>'Show this ticket at check-in.','background'=>'#28143e','foreground'=>'#ffffff','accent'=>'#e6c775','font'=>'serif','layout'=>'right','orientation'=>'landscape','panel'=>'solid','logo'=>0,'art'=>0];
 }
 function ticket_design(int $event): array {
     $saved=get_post_meta($event,'_convivia_ticket_design',true);
@@ -69,10 +69,10 @@ function ticket_pdf_escape(string $value): string {
     if($ascii===false)$ascii=preg_replace('/[^\x20-\x7e]/','?',$value);
     return str_replace(['\\','(',')'],['\\\\','\\(','\\)'],$ascii);
 }
-function ticket_pdf_text(string $text,float $x,float $y,int $size,string $font,string $color): string {
+function ticket_pdf_text(string $text,float $x,float $y,int $size,string $font,string $color,?int $maxWidth=null): string {
     $length=max(1,preg_match_all('/./us',$text));
-    $width=$x>=348||$x===20.0?170:300;
-    $scale=min(100,(int)floor(100*$width/($length*$size)));
+    $width=$maxWidth??($x>=348||$x===20.0?170:300);
+    $scale=min(100,(int)floor(100*$width/($length*$size*($maxWidth!==null?0.72:1))));
     return "$color rg BT /$font $size Tf $scale Tz 1 0 0 1 $x $y Tm (".ticket_pdf_escape($text).") Tj ET\n";
 }
 function ticket_pdf_lines(string $text,int $limit,int $max): array {
@@ -90,7 +90,7 @@ function ticket_pdf_lines(string $text,int $limit,int $max): array {
     }
     if(count($lines)>$max){$lines=array_slice($lines,0,$max);$lines[$max-1].='.';}return $lines;
 }
-/** Local Media Library images only. No remote fetching. Flatten alpha onto a white backing. */
+/** Local Media Library images only. No remote fetching. Preserve transparency via a PDF soft mask. */
 function ticket_pdf_image(int $id): ?array {
     if(!$id || !function_exists('imagecreatefromstring') || !wp_attachment_is_image($id))return null;
     $path=get_attached_file($id);$uploads=wp_get_upload_dir();$base=realpath($uploads['basedir']);$file=$path?realpath($path):false;
@@ -98,7 +98,28 @@ function ticket_pdf_image(int $id): ?array {
     $size=@getimagesize($file);if(!$size||$size[0]<1||$size[1]<1||$size[0]*$size[1]>16000000||!in_array($size['mime'],['image/jpeg','image/png','image/webp'],true))return null;
     $source=@imagecreatefromstring(file_get_contents($file));if(!$source)return null;
     $scale=min(1,1400/max($size[0],$size[1]));$w=max(1,(int)($size[0]*$scale));$h=max(1,(int)($size[1]*$scale));
-    $im=imagecreatetruecolor($w,$h);imagefill($im,0,0,imagecolorallocate($im,255,255,255));imagecopyresampled($im,$source,0,0,0,0,$w,$h,$size[0],$size[1]);ob_start();imagejpeg($im,null,88);$bytes=ob_get_clean();imagedestroy($im);imagedestroy($source);
+    $im=imagecreatetruecolor($w,$h);
+    if(!$im){imagedestroy($source);return null;}
+    imagealphablending($im,false);imagesavealpha($im,true);
+    imagefill($im,0,0,imagecolorallocatealpha($im,0,0,0,127));
+    imagecopyresampled($im,$source,0,0,0,0,$w,$h,$size[0],$size[1]);
+    imagedestroy($source);
+    // PDF soft mask: separate 8-bit opacity from RGB, including partially transparent edges.
+    if($size['mime']!=='image/jpeg'){
+        $rgb='';$alpha='';$transparent=false;
+        for($y=0;$y<$h;$y++)for($x=0;$x<$w;$x++){
+            $v=imagecolorat($im,$x,$y);$a=($v>>24)&127;
+            $rgb.=chr(($v>>16)&255).chr(($v>>8)&255).chr($v&255);
+            $alpha.=chr((int)round((127-$a)*255/127));
+            if($a!==0)$transparent=true;
+        }
+        if($transparent){
+            imagedestroy($im);
+            $data=gzcompress($rgb,6);$mask=gzcompress($alpha,6);
+            return $data!==false&&$mask!==false?['data'=>$data,'mask'=>$mask,'filter'=>'FlateDecode','w'=>$w,'h'=>$h]:null;
+        }
+    }
+    ob_start();imagejpeg($im,null,88);$bytes=ob_get_clean();imagedestroy($im);
     return $bytes?['data'=>$bytes,'w'=>$w,'h'=>$h]:null;
 }
 function ticket_pdf_image_draw(array $img,string $name,float $x,float $y,float $w,float $h): string {
@@ -112,11 +133,29 @@ function ticket_pdf_bytes(array $person,array $settings,string $title,string $co
     $render=fn($key)=>mail_render($d[$key],$tags);
     $bg=ticket_pdf_color($d['background']);$fg=ticket_pdf_color($d['foreground']);$accent=ticket_pdf_color($d['accent']);
     $font=$d['font']==='serif'?'F2':'F1';$left=$d['layout']==='left';$x=$left?220:24;$qx=$left?20:348;
-    $stream="$bg rg 0 0 540 270 re f\n";
+        $portrait=$d['orientation']==='portrait';$pageW=$portrait?320:540;$pageH=$portrait?540:270;
+    $stream="$bg rg 0 0 $pageW $pageH re f\n";
     if(isset($images['art'])){
-        $img=$images['art'];$sc=max(540/$img['w'],270/$img['h']);$w=$img['w']*$sc;$h=$img['h']*$sc;
-        $stream.=sprintf("q 0 0 540 270 re W n %.3F 0 0 %.3F %.3F %.3F cm /Art Do Q\n",$w,$h,(540-$w)/2,(270-$h)/2);
+        $img=$images['art'];$sc=max($pageW/$img['w'],$pageH/$img['h']);$w=$img['w']*$sc;$h=$img['h']*$sc;
+        $stream.=sprintf("q 0 0 %d %d re W n %.3F 0 0 %.3F %.3F %.3F cm /Art Do Q\n",$pageW,$pageH,$w,$h,($pageW-$w)/2,($pageH-$h)/2);
     }
+    if($portrait){
+        $x=26;
+        if($d['panel']==='solid')$stream.="$bg rg 15 234 290 292 re f\n";
+        $stream.="$accent rg 15 234 3 292 re f\n";
+        $top=504;
+        if(isset($images['logo'])){$stream.=ticket_pdf_image_draw($images['logo'],'Logo',26,464,268,60);$top=448;}
+        $stream.=ticket_pdf_text($render('eyebrow'),$x,$top,12,'F1',$accent,268);
+        $y=$top-24;foreach(ticket_pdf_lines($render('heading'),23,2) as $line){$stream.=ticket_pdf_text($line,$x,$y,20,$font,$fg,268);$y-=23;}
+        $y=$top-80;foreach(ticket_pdf_lines($person['name'],30,2) as $line){$stream.=ticket_pdf_text($line,$x,$y,17,'F1',$fg,268);$y-=18;}
+        $y=$top-123;foreach(ticket_pdf_lines($render('details'),43,3) as $line){$stream.=ticket_pdf_text($line,$x,$y,11,'F1',$fg,268);$y-=13;}
+        $y=$top-169;foreach(ticket_pdf_lines($render('footer'),47,3) as $line){$stream.=ticket_pdf_text($line,$x,$y,10,'F1',$accent,268);$y-=12;}
+        $qx=60;$qrY=36;$scale=4.2;
+        $stream.="1 1 1 rg $qx 10 200 226 re f\n";
+        $stream.=ticket_pdf_text($sample?'SAMPLE - NOT VALID':($person['quantity'].' guest(s) - Admission'),$qx+6,19,10,'F1','0 0 0',190);
+        $qrX=$qx+(200-45*$scale)/2+4*$scale;$qrY+=(200-45*$scale)/2+4*$scale;
+        $stream.="0 0 0 rg\n";
+    }else{
     // Main text is backed by the chosen color to retain readability with artwork.
     if($d['panel']==='solid')$stream.="$bg rg ".($x-10)." 12 320 246 re f\n";
     $stream.="$accent rg ".($x-10)." 12 3 246 re f\n";
@@ -130,10 +169,20 @@ function ticket_pdf_bytes(array $person,array $settings,string $title,string $co
     if(isset($images['logo']))$stream.=ticket_pdf_image_draw($images['logo'],'Logo',$qx,224,168,40);
     $stream.="1 1 1 rg $qx 58 180 165 re f\n0 0 0 rg\n";
     $scale=3.5;$qrX=$qx+(180-45*$scale)/2+4*$scale;$qrY=58+(165-45*$scale)/2+4*$scale;
+    }
     foreach($matrix as $r=>$row)foreach($row as $c=>$on)if($on)$stream.=sprintf("%.2F %.2F %.2F %.2F re f\n",$qrX+$c*$scale,$qrY+(36-$r)*$scale,$scale,$scale);
     $objects=[1=>'<< /Type /Catalog /Pages 2 0 R >>',2=>'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',4=>"<< /Length ".strlen($stream)." >>\nstream\n".$stream."endstream",5=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',6=>'<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>'];
-    $refs='';$i=7;foreach(['logo'=>'Logo','art'=>'Art'] as $key=>$name)if(isset($images[$key])){$img=$images[$key];$refs.="/$name $i 0 R ";$objects[$i++]='<< /Type /XObject /Subtype /Image /Width '.$img['w'].' /Height '.$img['h'].' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($img['data'])." >>\nstream\n".$img['data']."\nendstream";}
-    $objects[3]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 540 270] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /XObject << '.$refs.'>> >> /Contents 4 0 R >>';
+    $refs='';$i=7;
+    foreach(['logo'=>'Logo','art'=>'Art'] as $key=>$name)if(isset($images[$key])){
+        $img=$images[$key];$imageId=$i++;$refs.="/$name $imageId 0 R ";$maskRef='';
+        if(isset($img['mask'])){
+            $maskId=$i++;$maskRef=" /SMask $maskId 0 R";
+            $objects[$maskId]='<< /Type /XObject /Subtype /Image /Width '.$img['w'].' /Height '.$img['h'].' /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length '.strlen($img['mask'])." >>\nstream\n".$img['mask']."\nendstream";
+        }
+        $filter=($img['filter']??'')==='FlateDecode'?'FlateDecode':'DCTDecode';
+        $objects[$imageId]='<< /Type /XObject /Subtype /Image /Width '.$img['w'].' /Height '.$img['h'].' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /'.$filter.$maskRef.' /Length '.strlen($img['data'])." >>\nstream\n".$img['data']."\nendstream";
+    }
+    $objects[3]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '.$pageW.' '.$pageH.'] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /XObject << '.$refs.'>> >> /Contents 4 0 R >>';
     ksort($objects);$pdf="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";$offsets=[0];foreach($objects as $i=>$obj){$offsets[$i]=strlen($pdf);$pdf.="$i 0 obj\n$obj\nendobj\n";}
     $xref=strlen($pdf);$count=count($objects)+1;$pdf.="xref\n0 $count\n0000000000 65535 f \n";foreach(array_slice($offsets,1) as $offset)$pdf.=sprintf("%010d 00000 n \n",$offset);
     return $pdf."trailer\n<< /Size $count /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";

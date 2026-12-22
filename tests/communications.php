@@ -11,6 +11,9 @@ function wp_timezone(){return new DateTimeZone('America/New_York');}
 function is_email($s){return filter_var($s,FILTER_VALIDATE_EMAIL);}
 function sanitize_text_field($s){return trim(strip_tags($s));}
 function sanitize_textarea_field($s){return trim(strip_tags($s));}
+function wp_attachment_is_image($id){return $id===123;}
+function get_attached_file($id){return $GLOBALS['ticket_test_image']??'';}
+function wp_get_upload_dir(){return ['basedir'=>sys_get_temp_dir()];}
 function get_post_meta($id,$key,$single){return $GLOBALS['mail_test_meta'][$key]??'';}
 function get_the_title($id){return 'Example Dinner';}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
@@ -180,4 +183,24 @@ check(Convivia\mail_tab(['mail_tab'=>'automatic','ticket_manager'=>'1'])==='tick
 check(str_contains(Convivia\ticket_manager_url(9),'event_view=communications&mail_tab=tickets'),'resend in event communications');
 check(str_contains(Convivia\ticket_design_url(9),'event_view=setup&settings_section=tickets'),'design in event settings');
 check(str_contains($workflow,'settings_section=tickets') && str_contains($workflow,'mail_tab=tickets'),'workflow links to separated ticket tools');
+$portraitDesign=array_replace(Convivia\ticket_design_defaults(),['orientation'=>'portrait','panel'=>'clear']);
+$portrait=Convivia\ticket_pdf_bytes($pdfPerson,$pdfSettings,'Murder Behind the Gilded Mask',$qrCode,$portraitDesign);
+check(str_contains($portrait,'/MediaBox [0 0 320 540]')&&str_contains($portrait,'Victor Sterling'),'portrait ticket has phone-friendly dimensions and attendee name');
+check(str_contains($portrait,'0 0 0 rg')&&str_contains($portrait,'1 1 1 rg 60 10 200 226 re f'),'portrait retains white QR quiet zone');
+$alphaImage=['data'=>gzcompress(chr(255).chr(0).chr(0).chr(0).chr(255).chr(0)),'mask'=>gzcompress(chr(0).chr(255)),'filter'=>'FlateDecode','w'=>2,'h'=>1];
+$alphaPdf=Convivia\ticket_pdf_bytes($pdfPerson,$pdfSettings,'Example','',$portraitDesign,['logo'=>$alphaImage,'art'=>$alphaImage]);
+check(substr_count($alphaPdf,'/SMask ')===2&&substr_count($alphaPdf,'/DeviceGray')===2,'both artwork and logo preserve PDF alpha');
+check(preg_match('/startxref\n(\d+)\n%%EOF/',$alphaPdf,$xref)&&substr($alphaPdf,(int)$xref[1],4)==='xref','soft mask PDF xref valid');
+if(function_exists('imagecreatetruecolor')){
+    $path=tempnam(sys_get_temp_dir(),'cv-alpha-');$GLOBALS['ticket_test_image']=$path;
+    $im=imagecreatetruecolor(3,1);imagealphablending($im,false);imagesavealpha($im,true);
+    imagesetpixel($im,0,0,imagecolorallocatealpha($im,255,0,0,127));
+    imagesetpixel($im,1,0,imagecolorallocatealpha($im,255,0,0,64));
+    imagesetpixel($im,2,0,imagecolorallocatealpha($im,255,0,0,0));
+    imagepng($im,$path);imagedestroy($im);
+    try{$img=Convivia\ticket_pdf_image(123);check($img&&isset($img['mask']),'transparent PNG produces soft mask');
+        $a=array_values(unpack('C*',gzuncompress($img['mask'])));check($a[0]===0&&abs($a[1]-126)<=1&&$a[2]===255,'opacity levels preserved');
+    }finally{unlink($path);}
+}
+if(getenv('CONVIVIA_TEST_PDF'))file_put_contents(getenv('CONVIVIA_TEST_PDF').'.portrait.pdf',$portrait);
 echo "Communication logic tests passed.\n";

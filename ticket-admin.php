@@ -12,12 +12,13 @@ function ticket_design_panel(int $event): void {
     echo '<p>Available placeholders: {event}, {name}, {date}, {location}, {quantity}.</p>';
     foreach(['background'=>'Ticket background','foreground'=>'Text color','accent'=>'Accent color'] as $key=>$label)printf('<p><label>%s <input type="color" name="%s" value="%s"></label></p>',esc_html($label),esc_attr($key),esc_attr($d[$key]));
     printf('<p><label>Title font <select name="font"><option value="serif"%s>Classic serif</option><option value="sans"%s>Modern sans-serif</option></select></label> <label>QR position <select name="layout"><option value="right"%s>Right</option><option value="left"%s>Left</option></select></label></p>',selected($d['font'],'serif',false),selected($d['font'],'sans',false),selected($d['layout'],'right',false),selected($d['layout'],'left',false));
+    printf('<p><label>Ticket orientation <select name="orientation"><option value="landscape"%s>Landscape (wide)</option><option value="portrait"%s>Portrait (phone-friendly)</option></select></label> <span class="description">QR position applies only to landscape tickets.</span></p>',selected($d['orientation'],'landscape',false),selected($d['orientation'],'portrait',false));
     foreach(['logo'=>'Logo','art'=>'Background artwork'] as $key=>$label){
         $id=(int)$d[$key];$url=$id?wp_get_attachment_image_url($id,'thumbnail'):'';
         printf('<div class="cv-ticket-image"><p><strong>%s</strong></p><input type="hidden" name="%s" value="%d"><img alt="" src="%s" style="max-width:180px;max-height:90px" %s><p><button type="button" class="button cv-ticket-pick">Choose image</button> <button type="button" class="button cv-ticket-remove">Remove image</button></p></div>',esc_html($label),esc_attr($key),$id,esc_url($url?:''),$url?'':'hidden');
     }
     printf('<p><label>Text backing <select name="panel"><option value="solid"%s>Solid background for readability</option><option value="clear"%s>Show artwork behind text</option></select></label></p>',selected($d['panel'],'solid',false),selected($d['panel'],'clear',false));
-    echo '<p class="description">Use JPEG, PNG or WebP from the Media Library. Background artwork covers the ticket; transparent images use white backing. The QR is always black on white for readability. Preview the saved PDF to verify contrast and text fit.</p><button class="button button-primary">Save ticket design</button></form>';
+    echo '<p class="description">Use JPEG, PNG or WebP from the Media Library. Background artwork covers the ticket; transparent PNG and WebP images retain their transparency. The QR is always black on white for readability. Preview the saved PDF to verify contrast and text fit.</p><button class="button button-primary">Save ticket design</button></form>';
     $preview=wp_nonce_url(add_query_arg(['action'=>'convivia_ticket_preview','event_id'=>$event],admin_url('admin-post.php')),'convivia_ticket_preview_'.$event);
     printf('<p><a class="button" href="%s" target="_blank" rel="noopener">Preview saved PDF (sample only)</a></p></section>',esc_url($preview));
 }
@@ -39,7 +40,7 @@ add_action('admin_post_convivia_ticket_design',function(){
     foreach(['eyebrow','heading','details','footer'] as $key){$d[$key]=sanitize_textarea_field(mail_post_text($key));if(strlen($d[$key])>300)$ok=false;}
     if($d['heading']==='')$ok=false;
     foreach(['background','foreground','accent'] as $key){$d[$key]=mail_post_text($key);if(!preg_match('/^#[a-f0-9]{6}$/iD',$d[$key]))$ok=false;}
-    foreach(['font'=>['serif','sans'],'layout'=>['left','right'],'panel'=>['solid','clear']] as $key=>$allowed){$d[$key]=mail_post_text($key);if(!in_array($d[$key],$allowed,true))$ok=false;}
+    foreach(['font'=>['serif','sans'],'layout'=>['left','right'],'panel'=>['solid','clear'],'orientation'=>['landscape','portrait']] as $key=>$allowed){$d[$key]=mail_post_text($key);if(!in_array($d[$key],$allowed,true))$ok=false;}
     foreach(['logo','art'] as $key){$d[$key]=absint(mail_post_text($key));if($d[$key]&&!ticket_pdf_image($d[$key]))$ok=false;}
     if($ok&&$d!==ticket_design($event))$ok=(bool)update_post_meta($event,'_convivia_ticket_design',wp_slash($d));
     wp_safe_redirect(add_query_arg('ticket_notice',$ok?'saved':'error',ticket_design_url($event)));exit;
