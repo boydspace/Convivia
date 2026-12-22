@@ -2,6 +2,8 @@
 
 Parish event and registration management for WordPress.
 
+**Version 0.18.1** shows the confirmed payment total in the payment breakdown header, including while collapsed. The total combines confirmed online payments and recorded cash and checks; unavailable payment data is labeled unavailable.
+
 **Version 0.18.0 simplifies the event workspace.** Overview starts with four key totals, the recommended next action, an expandable full checklist, capacity, and communication status. Payment breakdown is expandable. Use Setup for form availability, payment settings, event details, character mode and lifecycle/duplication controls; Closeout for attendance, payment exceptions and final completion. Registration, attendee, character, communications and event-day tools remain directly accessible. Existing data and workflow safeguards are unchanged.
 
 **Version 0.17.0 adds single-use QR and six-digit PIN pairing for tablets.** In Event day > Volunteer tablet access, generate a pairing code, scan using the tablet camera (or enter the PIN), optionally name the device and pair. Codes expire after five minutes, lock after five failed attempts across clients, and are consumed on first use. A new pairing code does not disconnect previously paired browsers. Refresh the device list and revoke individual or all devices. Sessions expire no later than the event end or twelve hours. Existing 0.16 access codes and sessions must be paired again. The QR is generated locally using the MIT-licensed Project Nayuki QR Code generator (door-qr.js), without transmitting pairing tokens to an external service. No WordPress login is granted. HTTPS and cache exclusions remain required.

@@ -320,7 +320,8 @@ function dashboard_event_overview(int $id,array $settings,array $facts,string $n
     dashboard_payment_details($m,false);
 }
 function dashboard_payment_details(array $metrics,bool $open): void {
-    echo '<details class="cv-panel cv-payment-details"'.($open?' open':'').'><summary>Payment breakdown</summary>';
+    $total=$metrics['state']==='ready'?money_label($metrics['online_cents']+$metrics['cash_cents']+$metrics['check_cents']):__('Unavailable','convivia');
+    printf('<details class="cv-panel cv-payment-details"%s><summary>%s <strong class="cv-payment-total">%s: %s</strong></summary>',$open?' open':'',esc_html__('Payment breakdown','convivia'),esc_html__('Total confirmed','convivia'),esc_html($total));
     if ($metrics['state']==='ready') {
         echo '<div class="cv-payment-breakdown">';
         foreach (['Online'=>'online_cents','Cash'=>'cash_cents','Check'=>'check_cents'] as $label=>$key) dashboard_stat($label,money_label($metrics[$key]));

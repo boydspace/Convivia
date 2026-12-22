@@ -123,6 +123,8 @@
 .cv-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.cv-card-heading h2{margin:0;font-size:17px}
 .cv-card-links{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:auto;padding-top:3px}.cv-card-links span{color:#50575e;font-size:12px}
 .cv-payment-details{padding:0 18px;margin:0 0 18px}.cv-payment-details[open]{padding-bottom:15px}.cv-payment-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:4px 0 12px}.cv-payment-breakdown .cv-stat strong{font-size:19px}
+.cv-payment-details summary .cv-payment-total{float:right;font-variant-numeric:tabular-nums;color:#1d2327;font-size:15px;font-weight:650;margin-left:10px}
+@media(max-width:480px){.cv-payment-details summary .cv-payment-total{float:none;display:block;margin:6px 0 0 16px}}
 .cv-setup-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}.cv-setup-layout .cv-workspace-extra{margin-top:0}.cv-setup-sidebar{display:grid;gap:14px}.cv-setup-sidebar .cv-panel{margin-top:0}.cv-event-workspace #cv-closeout{margin:0 0 16px}
 @media(max-width:1100px){.cv-event-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cv-setup-layout{grid-template-columns:1fr}}
 @media(max-width:760px){.cv-overview-grid{grid-template-columns:1fr}.cv-checklist-disclosure summary progress{float:none;display:block;width:100%;margin-top:8px}.cv-event-kpis .cv-stat{padding:14px}.cv-event-kpis .cv-stat strong{font-size:23px}.cv-compact-workspace .cv-next-action{gap:10px;padding:14px}.cv-event-workspace .cv-event-nav a{padding:9px 11px}.cv-payment-breakdown{grid-template-columns:1fr}}

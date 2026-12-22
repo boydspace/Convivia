@@ -8,8 +8,10 @@ function __($s,$domain=''){return $s;}
 function wp_timezone(){return new DateTimeZone('America/New_York');}
 function wp_unique_id($prefix){return $prefix.'1';}
 function esc_html($s){return htmlspecialchars($s,ENT_QUOTES,'UTF-8');}
+function esc_html__($s,$domain=''){return esc_html($s);}
 function esc_attr($s){return esc_html($s);}
 function wp_json_encode($s){return json_encode($s);}
+function number_format_i18n($n,$decimals=0){return number_format($n,$decimals,'.',',');}
 require __DIR__.'/../events.php';
 require __DIR__.'/../registrations.php';
 require __DIR__.'/../communications.php';
@@ -55,4 +57,8 @@ check(capacity_info($settings,['state'=>'incomplete'])===null,'unavailable data 
 ob_start(); Convivia\admin_error_dialog('Verify <script> & retry.'); $dialog=ob_get_clean();
 check(strpos($dialog,'<dialog')!==false && strpos($dialog,'method="dialog"')!==false && strpos($dialog,'showModal()')!==false,'errors use dismissible native dialog');
 check(strpos($dialog,'Verify &lt;script&gt; &amp; retry.')!==false && strpos($dialog,'cv-error-fallback')!==false,'message escaped and inline fallback present');
+ob_start(); Convivia\dashboard_payment_details(['state'=>'ready','online_cents'=>2000,'cash_cents'=>1500,'check_cents'=>500,'financial_unknown'=>0],false); $payment=ob_get_clean();
+check(str_contains($payment,'Total confirmed: USD 40.00') && str_contains($payment,'USD 20.00') && str_contains($payment,'USD 15.00') && str_contains($payment,'USD 5.00'),'payment breakdown displays subtotal in collapsed header and the individual payment methods');
+ob_start(); Convivia\dashboard_payment_details(['state'=>'unavailable'],true); $payment=ob_get_clean();
+check(str_contains($payment,'Total confirmed: Unavailable') && !str_contains($payment,'USD 0.00'),'unavailable payment data never implies zero total');
 echo "Dashboard tests passed.\n";
