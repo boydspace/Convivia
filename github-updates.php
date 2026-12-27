@@ -8,6 +8,22 @@ const SLUG='convivia';
 const MAIN='convivia/convivia.php';
 const RELEASE_CACHE='convivia_github_latest_v1';
 
+function icon_url() {
+    return plugins_url('convivia-icon.png',__FILE__);
+}
+
+function plugin_icons() {
+    return ['1x'=>icon_url(),'2x'=>icon_url()];
+}
+
+add_action('admin_enqueue_scripts',function($screen){
+    if ($screen!=='plugins.php') return;
+    $selector='.wp-list-table.plugins tr[data-plugin="'.MAIN.'"] .plugin-title > strong';
+    wp_add_inline_style('list-tables',$selector.'{display:flex;align-items:center;gap:10px}'.
+        $selector.'::before{content:"";flex:0 0 48px;height:48px;border-radius:8px;background:url("'.esc_url_raw(icon_url()).'") center/contain no-repeat}'.
+        '@media(max-width:782px){'.$selector.'::before{flex-basis:36px;height:36px}}');
+});
+
 // Run before WordPress checks plugins on the Updates screen.
 add_action('load-update-core.php',function(){
     if (($_GET['force-check']??'')!=='1' || !current_user_can('update_plugins')) return;
@@ -66,8 +82,8 @@ add_filter('update_plugins_github.com',function($previous,$plugin,$file){
     $release=latest();
     // WordPress needs a no_update entry to offer the opt-in even between releases.
     if (!$release || !version_compare($release['version'],$plugin['Version'],'>'))
-        return ['slug'=>SLUG,'version'=>$plugin['Version'],'url'=>HOME,'package'=>''];
-    return ['slug'=>SLUG,'version'=>$release['version'],'url'=>$release['url'],'package'=>$release['package']];
+        return ['slug'=>SLUG,'icons'=>plugin_icons(),'version'=>$plugin['Version'],'url'=>HOME,'package'=>''];
+    return ['slug'=>SLUG,'icons'=>plugin_icons(),'version'=>$release['version'],'url'=>$release['url'],'package'=>$release['package']];
 },10,3);
 
 add_filter('plugins_api',function($result,$action,$args){
@@ -75,8 +91,8 @@ add_filter('plugins_api',function($result,$action,$args){
     $release=latest();
     if (!$release) return new \WP_Error('convivia_release','No verified Convivia release is available.');
     return (object)['name'=>'Convivia','slug'=>SLUG,'version'=>$release['version'],
-        'homepage'=>HOME,'download_link'=>$release['package'],'sections'=>[
-            'description'=>'Parish event and registration management.',
+        'homepage'=>HOME,'icons'=>plugin_icons(),'download_link'=>$release['package'],'sections'=>[
+            'description'=>'<img src="'.esc_url(icon_url()).'" width="128" height="128" alt="Convivia"><p>Parish event and registration management.</p>',
             'changelog'=>nl2br(esc_html($release['notes']))]];
 },10,3);
 

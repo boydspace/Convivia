@@ -202,7 +202,7 @@ function door_notice_text(string $notice): string {
 }
 add_action('admin_menu',function(){
     if (current_user_can('manage_options')) add_submenu_page('convivia',__('Event day','convivia'),__('Event day','convivia'),'manage_options','convivia-event-day',__NAMESPACE__.'\\door_screen');
-    elseif (current_user_can(DOOR_CAP)) add_menu_page(__('Convivia Event Day','convivia'),__('Event day','convivia'),DOOR_CAP,'convivia-event-day',__NAMESPACE__.'\\door_screen','dashicons-yes-alt',27);
+    elseif (current_user_can(DOOR_CAP)) add_menu_page(__('Convivia Event Day','convivia'),__('Event day','convivia'),DOOR_CAP,'convivia-event-day',__NAMESPACE__.'\\door_screen',\Convivia\menu_icon(),27);
 },30);
 
 add_action('admin_enqueue_scripts',function($hook){

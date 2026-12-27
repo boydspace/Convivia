@@ -3,7 +3,7 @@
  * Plugin Name: Convivia
  * Plugin URI: https://github.com/boydspace/Convivia
  * Description: Parish event and registration management.
- * Version: 0.22.0
+ * Version: 0.22.1
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author: Andrew Boyd
@@ -15,7 +15,16 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/github-updates.php';
 
-const VERSION = '0.22.0';
+const VERSION = '0.22.1';
+function menu_icon() {
+    // Keep the gathering and table legible in the 20px WordPress sidebar.
+    return 'data:image/svg+xml;base64,'.base64_encode(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="white">'.
+        '<path fill="none" stroke="white" stroke-width="1.5" d="M10 0v4M7.7 1.7h4.6M2 19v-7a8 8 0 0 1 16 0v7ZM2 14q1-4 5-2q3-5 6 0q4-2 5 2M5 14.5h10M6.5 15v4M13.5 15v4"/>'.
+        '<circle cx="10" cy="7.6" r="1.45"/><circle cx="5.7" cy="9" r="1.25"/><circle cx="14.3" cy="9" r="1.25"/></svg>'
+    );
+}
+
 const EVENT_TYPE = 'convivia_event';
 
 require_once __DIR__ . '/events.php';
@@ -73,7 +82,7 @@ add_action('admin_menu', function () {
     add_menu_page(
         __('Convivia', 'convivia'), __('Convivia', 'convivia'),
         'manage_options', 'convivia', __NAMESPACE__ . '\\dashboard',
-        'dashicons-tickets-alt', 27
+        menu_icon(), 27
     );
     add_submenu_page('convivia', __('Dashboard', 'convivia'),
         __('Dashboard', 'convivia'), 'manage_options', 'convivia',

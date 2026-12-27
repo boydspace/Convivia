@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           mkdir convivia
           # All root-level runtime modules and assets must be shipped, including new ones.
-          cp -- *.php *.js *.css README.md convivia/
+          cp -- *.php *.js *.css convivia-icon.png README.md convivia/
           zip -qr convivia.zip convivia
           unzip -t convivia.zip
           test "$(unzip -Z1 convivia.zip | grep -c '^convivia/convivia.php$')" -eq 1
