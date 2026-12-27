@@ -78,11 +78,105 @@ function dashboard_event_date(string $value): string {
 }
 
 /** A copy intentionally contains only non-instance-specific event settings. */
-function duplicate_settings(array $settings): array {
-    return array_replace(event_defaults(),['location'=>$settings['location'],'capacity'=>$settings['capacity'],
-        'fee'=>$settings['fee'],'lifecycle'=>'planning']);
+function duplicate_settings(array $settings,int $newForm=0,string $start='',string $end='',string $deadline=''): array {
+    $next=array_replace(event_defaults(),$settings,[
+        'start'=>$start,'end'=>$end,'payment_deadline'=>$deadline,'registration_url'=>'',
+        'form_id'=>$newForm,'lifecycle'=>'planning'
+    ]);
+    if (!empty($next['receipt_enabled_at'])) $next['receipt_enabled_at']=time();
+    if (!$newForm) {
+        foreach (['mapping','attendee_list_field','attendee_slots','generated_form','generated_methods'] as $key)
+            $next[$key]=event_defaults()[$key];
+        unset($next['generated_require_email']);
+    }
+    return $next;
 }
 
+function duplicate_event_metadata(int $id): array {
+    // Explicit configuration only. Never transfer portal credentials, review approvals or delivery records.
+    $keys=['_convivia_character_event','_convivia_email_design','_convivia_ticket_design',
+        '_convivia_ticket_email','_convivia_receipt_enabled_at','_convivia_welcome_email'];
+    foreach (workflow_mail_types() as $kind=>$type)
+        if ($kind!=='attendee_welcome') $keys[]='_convivia_mail_template_'.$kind;
+    $meta=[];
+    foreach ($keys as $key) {
+        if (!metadata_exists('post',$id,$key)) continue;
+        $value=get_post_meta($id,$key,true);
+        if ($key==='_convivia_receipt_enabled_at' && $value) $value=time();
+        if (is_array($value) && !empty($value['enabled_at'])) $value['enabled_at']=time();
+        $meta[$key]=$value;
+    }
+    return $meta;
+}
+
+function duplicate_roles(array $roles): array {
+    foreach ($roles as $id=>$role)
+        $roles[$id]=array_replace(character_blank(),array_intersect_key($role,array_flip(['name','description','instructions','partner'])));
+    return $roles;
+}
+
+function duplicate_event_draft(int $id,string $title,string $start,string $end,string $deadline): int {
+    $source=event_settings($id);
+    if ($title==='' || ($start!=='' && !event_datetime($start)) ||
+        ($end!=='' && (!event_datetime($end) || $start==='' || $end<$start)))
+        throw new \RuntimeException('Enter a name and check the new start and end dates.');
+    if (!advance_policy($source)) $deadline='';
+    elseif (!event_datetime($deadline) || !$start || $deadline>=$start || reservation_deadline(['payment_deadline'=>$deadline])<=time())
+        throw new \RuntimeException('Choose a future payment deadline before the new event starts.');
+
+    $meta=duplicate_event_metadata($id);
+    $state=character_state($id);
+    if ($state===null) throw new \RuntimeException('Could not read the original character roles.');
+    $roles=duplicate_roles($state['roles']);
+    $old=(int)$source['form_id'];
+    $fid=0;
+    $copy=0;
+    try {
+        if ($old) {
+            if (!class_exists('GFAPI') || !is_array($form=\GFAPI::get_form($old)) || !empty($form['is_trash']) || empty($form['fields']))
+                throw new \RuntimeException('The original Gravity Forms registration form is unavailable. Restore it before duplicating.');
+            // Copy the definition only. No entry, feed, submission or entry metadata APIs.
+            unset($form['id'],$form['date_created'],$form['date_updated'],$form['entry_count'],$form['views'],$form['is_trash']);
+            $form['title']=$title.' – Registration';
+            $form['is_active']=false;
+            $form['scheduleForm']=false;
+            foreach ($form['fields'] as $i=>$field) {
+                $form['fields'][$i]=clone $field;
+                $form['fields'][$i]->formId=0;
+            }
+            if (!empty($source['generated_form']) && advance_policy($source)) {
+                $plan=wizard_policy_plan(duplicate_settings($source,$old,$start,$end,$deadline),$form);
+                if (!$plan) throw new \RuntimeException('Check the original payment fields before duplicating.');
+                $form=$plan['form'];
+            }
+            $created=\GFAPI::add_form($form);
+            if (is_wp_error($created) || (int)$created<=0 || (int)$created===$old)
+                throw new \RuntimeException('Could not create a separate registration form. Try a unique event name.');
+            $fid=(int)$created;
+            \GFAPI::update_form_property($fid,'is_active',false);
+            $fresh=\GFAPI::get_form($fid);
+            if (!is_array($fresh) || (int)($fresh['id']??0)!==$fid || !isset($fresh['is_active']) || $fresh['is_active'])
+                throw new \RuntimeException('Could not verify that the new registration form is inactive.');
+            if (!empty($source['generated_form'])) $meta['_convivia_generated_form']=$fid;
+        }
+        $settings=duplicate_settings($source,$fid,$start,$end,$deadline);
+        unset($settings['lifecycle']);
+        $meta[EVENT_META]=$settings;
+        $new=wp_insert_post(wp_slash(['post_type'=>EVENT_TYPE,'post_status'=>'draft','post_title'=>$title,
+            'post_author'=>get_current_user_id()]),true);
+        if (is_wp_error($new) || !$new) throw new \RuntimeException('Unable to create an event draft.');
+        $copy=(int)$new;
+        foreach ($meta as $key=>$value)
+            if (!add_post_meta($copy,$key,wp_slash($value),true))
+                throw new \RuntimeException('Could not save the copied event settings.');
+        if ($roles && !character_write($copy,0,$roles)) throw new \RuntimeException('Could not save the new roles.');
+        return $copy;
+    } catch (\Throwable $error) {
+        if ($copy) wp_delete_post($copy,true);
+        if ($fid) \GFAPI::delete_form($fid);
+        throw $error;
+    }
+}
 /** Only complete, validated active-entry scans can yield dashboard financial figures. */
 function event_metrics(array $entries,array $settings,array $cash,int $event_id): array {
     $metrics=['registrations'=>0,'guests'=>0,'unknown_qty'=>0,'paid'=>0,'unpaid'=>0,'review'=>0,
@@ -307,6 +401,7 @@ function dashboard_event($event): void {
             elseif($notice==='error')admin_error_dialog('Ticket design could not be saved. Review text, colors and images.');
             ticket_design_panel($id);
         } elseif($section==='details'){
+            if (isset($_GET['duplicated'])) echo '<div class="notice notice-success inline"><p>Planning draft created with no registrations. Review the dates, email wording and ticket artwork. Set a new registration URL and check form notifications and payment feeds before opening registration.</p></div>';
             dashboard_event_details_editor($event);
         } else dashboard_event_setup($id,$settings,$facts);
     } elseif ($view==='closeout') {
@@ -388,7 +483,17 @@ function dashboard_event_setup(int $id,array $settings,array $facts): void {
     echo '</select> <button class="button">'.esc_html__('Save status','convivia').'</button><p class="description">'.esc_html__('Changing this status manually does not open or close a form or stop queued email. Use the registration panel to change a generated form\'s availability.','convivia').'</p></form>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="convivia_duplicate"><input type="hidden" name="event_id" value="'.esc_attr($id).'">';
     wp_nonce_field('convivia_duplicate_'.$id);
-    echo '<button class="button">'.esc_html__('Duplicate as new event','convivia').'</button><p class="description">'.esc_html__('Copies location, capacity and fee into a new planning draft. Dates, registration form, URL, payments, attendees and communications are not copied.','convivia').'</p></form></section>';
+    ?>
+    <h3>Duplicate event</h3>
+    <p>Start a planning draft with the same settings, email templates, ticket design and unassigned roles. Registrations, payments, check-ins, paired devices and mail history stay here.</p>
+    <?php if ($settings['form_id']) { ?><p>A separate inactive registration form will be created. Review its dates, notifications, payment feeds and public link before opening registration.</p><?php } ?>
+    <p><label>New event name<br><input class="widefat" type="text" name="copy_title" required value="<?php echo esc_attr(get_the_title($id).' (Copy)'); ?>"></label></p>
+    <p>New dates (<?php echo esc_html(wp_timezone_string()); ?>)</p>
+    <p><label>Start <input type="datetime-local" name="copy_start" <?php if (advance_policy($settings)) echo 'required'; ?>></label></p>
+    <p><label>End <input type="datetime-local" name="copy_end"></label></p>
+    <?php if (advance_policy($settings)) { ?><p><label>Payment deadline <input type="datetime-local" name="copy_deadline" required></label></p><?php } ?>
+    <button class="button button-primary">Duplicate as new event</button></form></section>
+    <?php
     echo '</div></div>';
 } 
 
@@ -435,11 +540,12 @@ add_action('admin_post_convivia_duplicate',function(){
     $id=absint(door_post('event_id')); check_admin_referer('convivia_duplicate_'.$id);
     $event=roster_event($id);
     if (!$event) admin_action_error(__('Event not found.','convivia'),$id);
-    $copy=wp_insert_post(wp_slash(['post_type'=>EVENT_TYPE,'post_status'=>'draft',
-        'post_title'=>sprintf(__('%s (Copy)','convivia'),$event->post_title),'post_author'=>get_current_user_id()]),true);
-    if (is_wp_error($copy) || !$copy) admin_action_error(__('Unable to duplicate the event.','convivia'),$id);
-    $settings=duplicate_settings(event_settings($id)); unset($settings['lifecycle']);
-    if (!update_post_meta($copy,EVENT_META,wp_slash($settings))) admin_action_error(__('Draft was created, but settings could not be copied. Check the Events list before retrying.','convivia'),$id);
-    wp_safe_redirect(dashboard_settings_url($copy,'details')); exit;
+    try {
+        $copy=duplicate_event_draft($id,sanitize_text_field(door_post('copy_title')),door_post('copy_start'),door_post('copy_end'),door_post('copy_deadline'));
+    } catch (\Throwable $e) {
+        admin_action_error($e instanceof \RuntimeException?$e->getMessage():'Unable to duplicate this event. Check the registration form and try again.',$id,false,'cv-event-status');
+        return;
+    }
+    wp_safe_redirect(add_query_arg('duplicated','1',dashboard_settings_url($copy,'details')),303); exit;
 });
 

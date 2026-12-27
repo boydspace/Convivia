@@ -3,7 +3,7 @@
  * Plugin Name: Convivia
  * Plugin URI: https://github.com/boydspace/Convivia
  * Description: Parish event and registration management.
- * Version: 0.23.0
+ * Version: 0.24.0
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author: Andrew Boyd
@@ -15,7 +15,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/github-updates.php';
 
-const VERSION = '0.23.0';
+const VERSION = '0.24.0';
 function menu_icon() {
     // WordPress recolors every fill, including none. Keep the outline transparent with fill-opacity.
     return 'data:image/svg+xml;base64,'.base64_encode(

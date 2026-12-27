@@ -37,6 +37,8 @@ jobs:
         run: php tests/menu.php
       - name: Verify dashboard and lifecycle logic
         run: php tests/dashboard.php
+      - name: Test independent event duplication
+        run: php tests/duplicate.php
       - name: Verify group attendee and offline payment logic
         run: php tests/attendees.php
       - name: Verify generated registration forms
