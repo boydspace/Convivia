@@ -2,6 +2,8 @@
 
 Parish event and registration management for WordPress.
 
+**Version 0.22.0 adds the Email Template Designer.** Open an event and select Communications → Email Template Designer to customize its emails or edit the shared default. Styling is off by default.
+
 **Version 0.21.1 adds transparent logos and phone-friendly portrait tickets.** In Settings > Ticket design, select Portrait or Landscape and preview the saved PDF. Existing designs retain their landscape orientation until changed. Transparent PNG/WebP logos and artwork preserve their alpha channel; the QR stays black on white. Existing QR codes and previously issued PDFs remain valid.
 
 **Version 0.21.0 keeps event administration inside a single event workspace.** The event name and active navigation remain visible on Overview, Registrations, Attendees, Characters, Communications, Event day, Settings and Closeout. Settings > Ticket design contains PDF customization and preview; Communications > Tickets contains sending and resending. Settings > Edit event details replaces the detour into the WordPress post editor. Native Gravity Forms and Square configuration remain external. Existing registration data, ticket codes and volunteer access are unchanged.
@@ -63,7 +65,7 @@ Parish event and registration management for WordPress.
 6. The email status records a mail-system acceptance, failure or uncertain result, not delivery confirmation. Already accepted/uncertain messages lock editing and repeat sends until explicitly unlocked after review. A sending reservation is never automatically retried. Unlocking cannot recall previously emailed information.
 
 Character assignments bind to saved attendee revisions and slots; if an attendee record changes or registration is removed, email sending is blocked until the assignment is explicitly reviewed. Character data remains administrator-only, independent from payment records and the public registration form. The limit is 300 roles per event. Character records are not duplicated when an event is copied. No role content is provided with the plugin.
- 
+
 ## Guided event setup
 1. Activate Gravity Forms, then choose **Convivia > Dashboard > Add event**.
 2. Enter the event, per-person USD fee (zero for free events), capacity target, party size (up to ten) and available payment methods.
@@ -149,3 +151,11 @@ Form changes clear the previous mapping. When Gravity Forms is disabled, existin
 
 No payment card data is collected or stored by Convivia. Payment processing remains with the configured Gravity Forms payment add-on.
 
+
+## Email Template Designer
+
+Open an event and select **Communications → Email Template Designer**. Choose **Custom design for this event**, personalize the design, preview a sample and save. Use **Edit Convivia default** to set a shared design for events that inherit it. The default starts in plain text. Selecting **Plain text** on an event bypasses Convivia styling even when the shared design is enabled. Returning to the default keeps your previous custom design available.
+
+Use [event], [parish] and [website] in headings or the footer. The designer uses example guest details and sends tests only to your WordPress account, without attachments. Use the welcome workflow test to check the sample PDF. Actual ticket attachments and payment details remain part of the delivery workflow.
+
+Messages use the design in effect when sent, including messages already queued. Site-wide mail plugins may add another wrapper, so send a test before enabling a design.

@@ -132,7 +132,7 @@ add_action('admin_post_convivia_workflow_mail',function(){
         [$subject,$body]=workflow_mail_sample($kind,$settings,get_the_title($event),$old);
         if (!mail_subject_valid('[TEST] '.$subject)||strlen($body)>20000) workflow_mail_redirect($event,$kind,'invalid');
         if (!set_transient($limit,1,30)) workflow_mail_redirect($event,$kind,'error');
-        $file='';try {if($kind==='attendee_welcome')$file=ticket_pdf_temp($event,['name'=>'Alex Example','quantity'=>1],$settings,'');$ok=wp_mail($address,'[TEST] '.$subject,"TEST EXAMPLE - no real registration or payment.\n\n".$body,['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[]);} catch (\Throwable $e) {$ok=false;} finally {if($file)ticket_pdf_cleanup($file);}
+        $file='';try {if($kind==='attendee_welcome')$file=ticket_pdf_temp($event,['name'=>'Alex Example','quantity'=>1],$settings,'');$ok=Design\send($event,$address,'[TEST] '.$subject,"TEST EXAMPLE - no real registration or payment.\n\n".$body,['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[]);} catch (\Throwable $e) {$ok=false;} finally {if($file)ticket_pdf_cleanup($file);}
         workflow_mail_redirect($event,$kind,$ok?'test_sent':'test_failed');
     }
     if (mail_post_text('operation')!=='save') workflow_mail_redirect($event,$kind,'error');

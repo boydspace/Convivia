@@ -297,7 +297,7 @@ add_action('admin_post_convivia_character_send',function(){
     $fresh=character_mail_data($role,character_roster($event),get_the_title($event));
     $result='failed';
     if ($fresh===$mail) {
-        try {$result=wp_mail($mail['recipient'],$mail['subject'],$mail['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed';}
+        try {$result=Design\send($event,$mail['recipient'],$mail['subject'],$mail['body'],['Content-Type: text/plain; charset=UTF-8'])?'accepted':'failed';}
         catch (\Throwable $e) {$result='unknown';}
     }
     // Other characters may have been edited during mail delivery. Merge only this attempt.

@@ -177,7 +177,7 @@ function mail_url(int $event_id=0,string $tab=''): string {
 function mail_tab(array $query): string {
     $tab=$query['mail_tab']??'';
     if (($query['ticket_manager']??'')==='1' && in_array($tab,['','automatic'],true)) return 'tickets';
-    if (in_array($tab,['automatic','compose','history','tickets'],true)) return $tab;
+    if (in_array($tab,['automatic','compose','history','tickets','designer'],true)) return $tab;
     if (isset($query['preview']) || isset($query['template']) || !empty($query['entry_id'])) return 'compose';
     if (isset($query['mail_page']) || in_array($query['mail_notice']??'', ['queued','cancelled'],true)) return 'history';
     return 'automatic';
@@ -236,8 +236,9 @@ function mail_screen(): void {
     if (isset($notices[$notice]) && in_array($notice,['invalid','error','expired'],true)) admin_error_dialog(__($notices[$notice],'convivia'));
     else if (isset($notices[$notice])) printf('<div class="notice notice-%s"><p>%s</p></div>',in_array($notice,['queued','cancelled','saved','test_sent'],true)?'success':'warning',esc_html__($notices[$notice],'convivia'));
     echo '<nav class="nav-tab-wrapper" aria-label="Email sections">';
-    foreach (['automatic'=>'Email workflow','compose'=>'Send a message','history'=>'Email activity','tickets'=>'Tickets'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
+    foreach (['automatic'=>'Email workflow','compose'=>'Send a message','designer'=>'Email Template Designer','history'=>'Email activity','tickets'=>'Tickets'] as $id=>$label) printf('<a class="nav-tab%s" %s href="%s">%s</a>',$tab===$id?' nav-tab-active':'',$tab===$id?'aria-current="page"':'',esc_url(mail_url($event_id,$id)),esc_html($label));
     echo '</nav><div class="cv-mail-content">';
+    if ($tab==='designer') { Design\screen($event_id); echo '</div></div>'; return; }
     if (!ensure_mail_tables()) { echo '<p>'.esc_html__('Email ledger unavailable. Sending is disabled.','convivia').'</p></div></div>'; return; }
     $token=is_string($_GET['preview']??null)?$_GET['preview']:'';
     $preview=mail_token($token)?get_transient(mail_preview_key($token)):false;
@@ -562,7 +563,7 @@ add_action(MAIL_HOOK,function () {
                     if (!$file) throw new \RuntimeException('Ticket is no longer eligible.');
                     if ($row['audience']==='attendee_welcome') $row['body'].="\n\nYour admission ticket is attached as a PDF. Please show its QR code at check-in.";
                 }
-                if(mail_subject_valid($row['subject'])&&strlen($row['body'])<=20000){$sending=true;$state=wp_mail($row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[])?'accepted':'failed';}
+                if(mail_subject_valid($row['subject'])&&strlen($row['body'])<=20000){$sending=true;$state=Design\send((int)$row['event_id'],$row['recipient'],$row['subject'],$row['body'],['Content-Type: text/plain; charset=UTF-8'],$file?[$file]:[])?'accepted':'failed';}
             }
             catch (\Throwable $e) { $state=$sending?'unknown':'failed'; } finally {if($file)ticket_pdf_cleanup($file);}
         }

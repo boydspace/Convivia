@@ -29,6 +29,8 @@ jobs:
         run: php tests/registrations.php
       - name: Verify communication logic
         run: php tests/communications.php
+      - name: Verify event email designs
+        run: php tests/email-designer.php
       - name: Verify event day logic
         run: php tests/event-day.php
       - name: Verify admin menu order
