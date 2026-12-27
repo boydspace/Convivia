@@ -25,6 +25,8 @@ require __DIR__.'/../convivia.php';
 run_menu();
 check(isset($top['convivia']),'administrator parent exists');
 check(str_starts_with($icons['convivia'],'data:image/svg+xml;base64,') && str_contains(base64_decode(explode(',',$icons['convivia'])[1]),'stroke="white"'),'white Convivia menu icon');
+$painted=preg_replace('/fill="(.+?)"/','fill="#fff"',base64_decode(explode(',',$icons['convivia'])[1]));
+check(str_contains($painted,'<path fill-opacity="0" stroke="white"') && substr_count($painted,'<circle')===3,'WordPress recoloring preserves the open arch and three people');
 check($sub['convivia']===['convivia','edit.php?post_type=convivia_event','convivia-registrations','convivia-communications','convivia-event-day','convivia-characters'],'dashboard first, then events, registrations, communications, event day');
 $admin=false;run_menu();
 check(!isset($top['convivia']) && isset($top['convivia-event-day']) && empty($sub['convivia']),'volunteer gets event day only');
