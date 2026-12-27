@@ -31,6 +31,21 @@ verify_design(str_contains($first[2],'Gala Dinner 1') && str_contains($first[2],
 verify_design($first[4]===['sample.pdf']);
 verify_design(send_sample(2)[2]==='Guest <A>');
 verify_design(str_contains(send_sample(3)[2],'Shared Dinner 3'));
+
+class WP_Post {public $post_type='convivia_event',$post_status='publish';}
+define('Convivia\\EVENT_TYPE','convivia_event');
+function get_post($id) { return in_array($id,[1,2],true)?new WP_Post():null; }
+function add_filter(...$args) {}
+require_once __DIR__.'/../registrations.php';
+$before=$local;
+$copy=Designer\copy_design(1,2);
+verify_design($local===$before && $copy['design']['title']==='Gala [event]');
+$copy['design']['title']='New heading';
+verify_design($local===$before);
+foreach ([[1,1],[2,1],[999,1]] as [$from,$to]) {
+    try { Designer\copy_design($from,$to); throw new Exception('Invalid source accepted'); }
+    catch (InvalidArgumentException $expected) {}
+}
 $local[1]['mode']='inherit';
 verify_design(str_contains(send_sample(1)[2],'Shared Dinner 1'));
 verify_design(count($sent)===5);

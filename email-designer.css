@@ -32,3 +32,7 @@
 .cv-mail-content .cvd-design [hidden]{display:none!important}
 .cvd-design .cvd-design-preview select{max-width:100%}
 .cvd-design *{box-sizing:border-box}
+
+.cvd-design .cvd-copy{padding:12px 14px;margin:14px 0;border:1px solid #dce1ef;background:#f6f7fc;border-radius:8px}
+.cvd-design .cvd-copy label{margin-top:0}
+.cvd-design .cvd-copy p{margin:6px 0 0}

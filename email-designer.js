@@ -10,7 +10,7 @@
         const frame=root.querySelector('iframe');
         const status=root.querySelector('[role=status]');
         const subject=root.querySelector('.cvd-subject');
-        const controls=root.querySelectorAll('button[type=submit],[data-test-design]');
+        const controls=root.querySelectorAll('button[type=submit],[data-test-design],[data-copy-design]');
         function values() {
             return Object.fromEntries(Object.keys(config.defaults).concat(config.scope==='event'?['style']:[]).map(name=>{
                 const input=field(name);
@@ -25,6 +25,13 @@
         }
         async function request(mode) {
             const design=values();
+            const source=field('source')?.value;
+            if (mode==='copy') {
+                if (!source) return show('Choose an event to copy from.',true);
+                if (root.conviviaDirty() && !confirm('Replace your unsaved design changes with the selected design?')) return;
+                clearTimeout(timer);
+                preview?.abort();
+            }
             if (mode==='preview') {
                 preview?.abort();
                 preview=new AbortController();
@@ -32,9 +39,10 @@
                 if (saving) return;
                 saving=true;
                 controls.forEach(b=>b.disabled=true);
-                show(mode==='test'?'Sending test…':'Saving…');
+                show(mode==='copy'?'Loading design…':mode==='test'?'Sending test…':'Saving…');
             }
             const body=new URLSearchParams({action:'convivia_email_design',mode,event:config.event,scope:config.scope,style:design.style||'default',nonce:config.nonce,revision:config.revision,sample:field('sample').value});
+            if (mode==='copy') body.set('source',source);
             for (const [key,value] of Object.entries(design)) body.set('design['+key+']',value);
             const signal=mode==='preview'?preview.signal:undefined;
             try {
@@ -46,6 +54,19 @@
                     subject.textContent=result.data.subject;
                     frame.srcdoc=result.data.html;
                 } else {
+                    if (mode==='copy') {
+                        if (source!==field('source').value || JSON.stringify(values())!==JSON.stringify(design))
+                            return show('Your selection changed. Click Copy design again.',true);
+                        apply({...result.data.design,style:'custom'});
+                        root.querySelectorAll('[data-art]').forEach(row=>{
+                            const url=result.data.thumbs[row.dataset.art];
+                            const image=row.querySelector('img');
+                            if (url) image.src=url;
+                            else image.removeAttribute('src');
+                            image.hidden=!url;
+                        });
+                        return show('Design copied into preview. Review the heading and footer, then save to apply.');
+                    }
                     if (mode==='save') {
                         saved=JSON.stringify(design);
                         config.revision=result.data.revision;
@@ -85,12 +106,14 @@
             }
             refresh();
         }
-        form.addEventListener('input',refresh);
-        form.addEventListener('change',refresh);
+        const changed=e=>{if(e.target.name!=='source') refresh();};
+        form.addEventListener('input',changed);
+        form.addEventListener('change',changed);
         form.addEventListener('submit',e=>{e.preventDefault();request('save');});
         form.addEventListener('click',e=>{
             const b=e.target.closest('button');
             if (!b) return;
+            if (b.hasAttribute('data-copy-design')) return request('copy');
             if (b.dataset.preset) apply(config.presets[b.dataset.preset]);
             if (b.hasAttribute('data-restore-design') && confirm('Reset the design controls? Save to apply.')) apply(config.defaults);
             if (b.hasAttribute('data-test-design')) request('test');

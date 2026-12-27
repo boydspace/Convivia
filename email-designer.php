@@ -193,6 +193,23 @@ add_action('admin_enqueue_scripts',function(){
     wp_enqueue_script('convivia-designer',plugins_url('email-designer.js',__FILE__),[],filemtime(__DIR__.'/email-designer.js'),true);
 });
 
+// Copy only the active visual settings. Resolve [event] later for the destination.
+function copy_design(int $source,int $destination): array {
+    require_valid($source>0 && $source!==$destination && \Convivia\roster_event($source),'Choose another available event.');
+    $saved=effective($source);
+    require_valid(!empty($saved['enabled']),'That event now uses plain text. Select another event.');
+    $design=email_design($saved);
+    $thumbs=[];
+    if ($design['logo']!=='custom') $design['image']=0;
+    foreach (['image','banner'] as $key) {
+        $id=$design[$key];
+        if (!$id) continue;
+        require_valid(current_user_can('read_post',$id) && email_art($id,'medium'),'A source image is unavailable. Update the original design first.');
+        $thumbs[$key]=email_art($id,'thumbnail');
+    }
+    return ['design'=>$design,'thumbs'=>$thumbs];
+}
+
 function nonce_key($event,$scope) {
     return 'convivia_email_design_'.$event.'_'.$scope;
 }
@@ -204,6 +221,10 @@ add_action('wp_ajax_convivia_email_design',function(){
         wp_send_json_error('Sign in as a WordPress administrator and reload the designer.',403);
     try {
         $op=field('mode');
+        if ($op==='copy') {
+            require_valid($scope==='event' && ctype_digit(field('source')),'Choose a source event.');
+            wp_send_json_success(copy_design((int)field('source'),$event));
+        }
         require_valid(in_array($op,['preview','save','test'],true),'Unknown action.');
         $input=wp_unslash($_POST['design']??null);
         require_valid(is_array($input) && !array_diff_key(email_defaults(),$input),'Incomplete design. Reload this page.');
@@ -274,6 +295,24 @@ function screen(int $event) {
             <div class="cvd-design-tools">
                 <?php if (!$global) { ?>
                 <label>Email style<?php dropdown('style',['inherit'=>'Convivia default ('.(!empty($base['enabled'])?'styled':'plain text').')','custom'=>'Custom design for this event','plain'=>'Plain text'], $saved['mode']??'inherit'); ?></label>
+                <?php } ?>
+                <?php if (!$global) {
+                    $sources=[''=>'Choose another event'];
+                    foreach (\Convivia\roster_events() as $other) {
+                        $id=(int)$other->ID;
+                        if ($id===$event || empty(effective($id)['enabled'])) continue;
+                        $date=substr(\Convivia\event_settings($id)['start']??'',0,10);
+                        $sources[$id]=(get_the_title($id)?:'Untitled event').($date?' · '.$date:'').' (#'.$id.')';
+                    } ?>
+                    <div class="cvd-copy">
+                        <?php if (count($sources)>1) { ?>
+                            <label>Copy design from<?php dropdown('source',$sources,''); ?></label>
+                            <button type="button" class="button" data-copy-design>Copy design</button>
+                            <p>Preview another event’s design with this event’s wording. Save to make it your own.</p>
+                        <?php } else { ?>
+                            <p>You can copy a design here once another event uses styled emails.</p>
+                        <?php } ?>
+                    </div>
                 <?php } ?>
                 <div data-editor>
                 <label <?php if (!$global) echo 'hidden'; ?>><input type="checkbox" name="enabled" <?php checked($d['enabled']); ?>> Enable the shared design</label>
